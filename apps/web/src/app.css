@@ -1994,6 +1994,99 @@ select:is(.champ, .partage-form select, .partage-niveau select) {
   background: var(--carte);
 }
 
+.agent-piece-ouvrir {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: -5px -6px -5px -5px;
+  padding: 5px 6px 5px 5px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.agent-piece-ouvrir {
+  cursor: pointer;
+}
+
+button.agent-piece-ouvrir:hover {
+  background: color-mix(in srgb, var(--texte) 5%, transparent);
+}
+
+button.agent-piece-ouvrir:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Dans le champ, la zone qui ouvre la pièce s'arrête avant la croix qui la retire. */
+.agent-piece:has(.agent-piece-retirer) .agent-piece-ouvrir {
+  margin-right: 0;
+}
+
+/* Une image jointe, montrée en grand : la barre (nom, Télécharger, Fermer) au-dessus de l'image, entière. */
+.agent-visionneuse {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  padding: 10px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--carte);
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.1),
+    0 16px 48px rgb(0 0 0 / 0.18);
+  color: var(--texte);
+  font-size: 13px;
+}
+
+.agent-visionneuse:not([open]) {
+  display: none;
+}
+
+.agent-visionneuse::backdrop {
+  background: rgb(20 24 31 / 0.5);
+}
+
+.agent-visionneuse-barre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.agent-visionneuse-nom {
+  flex: 1;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-visionneuse-fermer {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+}
+
+.agent-visionneuse-image {
+  display: block;
+  min-height: 0;
+  max-width: calc(100vw - 68px);
+  max-height: calc(100vh - 110px);
+  border-radius: 8px;
+  object-fit: contain;
+}
+
 .agent-piece[data-etat='refusee'] {
   border-color: color-mix(in srgb, #c2410c 50%, transparent);
 }

@@ -10,7 +10,8 @@ import {
   useRef,
   useState,
 } from 'react'
-import { type EspaceNavigable, ICONE_DU_GENRE, Icone, type NomIcone, extensionDe, genreDe, langue, tailleLisible } from '@notak/tableau'
+import { type EspaceNavigable, ICONE_DU_GENRE, Icone, type NomIcone, extensionDe, genreDe, langue, tailleLisible, telechargerFichier } from '@notak/tableau'
+import { createPortal } from 'react-dom'
 import { type Direct, type Etape, type EvenementAgent, appliquer, directVide, duree, reponseDe, resumeEtapes } from './agentDirect'
 import type { Ici } from './ici'
 import { t, tn } from './langue'
@@ -320,6 +321,11 @@ export interface PieceAgent {
   type: string
   /** Une vignette, pour une image (une adresse `blob:` de ce navigateur). */
   apercu: string | null
+  /**
+   * Le fichier lui-même, gardé dans cet onglet : la pièce s'ouvre d'un clic, dans le champ comme dans le message
+   * envoyé. L'outil n'en rend pas les octets : une pièce relue d'un fil d'avant n'en a pas.
+   */
+  fichier?: Blob
   etat: 'envoi' | 'prete' | 'refusee'
   id: string | null
   erreur: string | null
@@ -593,7 +599,7 @@ export function useAgent(ici: Ici | null, espace?: EspaceNavigable) {
     })
     if (neuves.length === 0) return
     piecesCourantes.current = [...piecesCourantes.current, ...neuves]
-    setPieces((avant) => [...avant, ...neuves.map(({ fichier: _f, ...p }) => p)])
+    setPieces((avant) => [...avant, ...neuves])
     const changer = (cle: string, quoi: Partial<PieceAgent>) => setPieces((avant) => avant.map((p) => (p.cle === cle ? { ...p, ...quoi } : p)))
     for (const p of neuves) {
       promesses.current.set(
@@ -989,34 +995,105 @@ function TourEnDirect({ agent }: { agent: Agent }) {
   )
 }
 
-/** Les pièces d'un message : une vignette pour une image, l'icône de son genre sinon, son nom et sa taille. */
+/**
+ * Les pièces d'un message : une vignette pour une image, l'icône de son genre sinon, son nom et sa taille. Une pièce
+ * dont on a le fichier s'ouvre d'un clic : une image en grand, par-dessus la page ; un autre fichier se télécharge, par
+ * la même voie que ceux de la toile (Téléchargements au Mac, la feuille de partage à l'iPhone).
+ */
 function Pieces({ pieces, retirer }: { pieces: readonly PieceAgent[]; retirer?: (cle: string) => void }) {
+  const [montree, setMontree] = useState<PieceAgent | null>(null)
+  const ouvrir = (p: PieceAgent) => {
+    if (!p.fichier) return
+    if (p.apercu) setMontree(p)
+    else void telechargerFichier(p.fichier, p.nom, p.type)
+  }
   return (
-    <ul className={`agent-pieces${retirer ? '' : ' agent-pieces-envoyees'}`} aria-label={t('agent.pieces')}>
-      {pieces.map((p) => (
-        <li key={p.cle} className="agent-piece" data-etat={p.etat}>
-          {p.apercu ? (
-            <img className="agent-piece-vignette" src={p.apercu} alt="" />
-          ) : (
-            <span className="agent-piece-vignette agent-piece-icone" aria-hidden="true">
-              <Icone nom={ICONE_DU_GENRE[genreDe(p.nom, p.type)]} taille={18} trait={1.5} />
-            </span>
-          )}
-          <span className="agent-piece-texte">
-            <span className="agent-piece-nom" title={p.nom}>
-              {p.nom}
-            </span>
-            <small>{p.etat === 'refusee' ? p.erreur : p.etat === 'envoi' && retirer ? t('agent.piece.envoi') : tailleLisible(p.taille)}</small>
-          </span>
-          {p.etat === 'envoi' && retirer && <span className="agent-tourne agent-piece-envoi" aria-hidden="true" />}
-          {retirer && (
-            <button type="button" className="bouton bouton-nu agent-piece-retirer" aria-label={t('agent.piece.retirer', { nom: p.nom })} onClick={() => retirer(p.cle)}>
-              <Icone nom="fermer" taille={12} trait={2} />
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className={`agent-pieces${retirer ? '' : ' agent-pieces-envoyees'}`} aria-label={t('agent.pieces')}>
+        {pieces.map((p) => {
+          const contenu = (
+            <>
+              {p.apercu ? (
+                <img className="agent-piece-vignette" src={p.apercu} alt="" />
+              ) : (
+                <span className="agent-piece-vignette agent-piece-icone" aria-hidden="true">
+                  <Icone nom={ICONE_DU_GENRE[genreDe(p.nom, p.type)]} taille={18} trait={1.5} />
+                </span>
+              )}
+              <span className="agent-piece-texte">
+                <span className="agent-piece-nom" title={p.nom}>
+                  {p.nom}
+                </span>
+                <small>{p.etat === 'refusee' ? p.erreur : p.etat === 'envoi' && retirer ? t('agent.piece.envoi') : tailleLisible(p.taille)}</small>
+              </span>
+            </>
+          )
+          return (
+            <li key={p.cle} className="agent-piece" data-etat={p.etat}>
+              {p.fichier ? (
+                <button
+                  type="button"
+                  className="agent-piece-ouvrir"
+                  aria-label={t(p.apercu ? 'agent.piece.ouvrir' : 'agent.piece.telecharger', { nom: p.nom })}
+                  title={t(p.apercu ? 'agent.piece.ouvrir' : 'agent.piece.telecharger', { nom: p.nom })}
+                  onClick={() => ouvrir(p)}
+                >
+                  {contenu}
+                </button>
+              ) : (
+                <span className="agent-piece-ouvrir">{contenu}</span>
+              )}
+              {p.etat === 'envoi' && retirer && <span className="agent-tourne agent-piece-envoi" aria-hidden="true" />}
+              {retirer && (
+                <button type="button" className="bouton bouton-nu agent-piece-retirer" aria-label={t('agent.piece.retirer', { nom: p.nom })} onClick={() => retirer(p.cle)}>
+                  <Icone nom="fermer" taille={12} trait={2} />
+                </button>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {montree && <VisionneusePiece piece={montree} fermer={() => setMontree(null)} />}
+    </>
+  )
+}
+
+/** Une image jointe, montrée en grand par-dessus la page : Échap, un clic à côté ou « Fermer » la referment. */
+export function VisionneusePiece({ piece, fermer }: { piece: PieceAgent; fermer: () => void }) {
+  const dialogue = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = dialogue.current
+    if (d && !d.open) d.showModal?.()
+  }, [])
+  return createPortal(
+    <dialog
+      ref={dialogue}
+      className="agent-visionneuse"
+      aria-label={piece.nom}
+      onCancel={(e) => {
+        e.preventDefault()
+        fermer()
+      }}
+      // Le clic sur le fond (le dialogue lui-même, autour de l'image) referme.
+      onClick={(e) => e.target === e.currentTarget && fermer()}
+    >
+      <div className="agent-visionneuse-barre">
+        <span className="agent-visionneuse-nom" title={piece.nom}>
+          {piece.nom}
+        </span>
+        {piece.fichier && (
+          <button type="button" className="bouton" onClick={() => void telechargerFichier(piece.fichier!, piece.nom, piece.type)}>
+            {t('agent.piece.telechargerCourt')}
+          </button>
+        )}
+        <button type="button" className="bouton bouton-nu agent-visionneuse-fermer" aria-label={t('commun.fermer')} onClick={fermer}>
+          <Icone nom="fermer" taille={14} trait={2} />
+        </button>
+      </div>
+      {piece.apercu && <img className="agent-visionneuse-image" src={piece.apercu} alt={piece.nom} />}
+    </dialog>,
+    // Dans l'espace, pour en prendre le thème (clair ou sombre), comme les autres dialogues de l'app.
+    document.querySelector<HTMLElement>('.notak-espace') ?? document.body,
   )
 }
 

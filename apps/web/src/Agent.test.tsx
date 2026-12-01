@@ -690,6 +690,33 @@ describe('les pièces jointes', () => {
     expect(hote.querySelector('.agent-moi .agent-piece-nom')?.textContent).toBe('Image collée 1.png')
   })
 
+  it('une pièce s’ouvre d’un clic, envoyée ou non : une image en grand, un autre fichier se télécharge', async () => {
+    const clics = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    onTestFinished(() => clics.mockRestore())
+    await act(async () => racine.render(<Harnais ici={SUR_T1} />))
+    await attendre()
+    await coller(hote.querySelector('textarea')!, [fichier('capture.png', 'image/png'), fichier('devis.pdf', 'application/pdf')])
+    await attendre()
+    await act(async () => hote.querySelector<HTMLFormElement>('.agent-saisie')!.requestSubmit())
+    await attendre()
+    const envoyees = [...hote.querySelectorAll<HTMLButtonElement>('.agent-moi button.agent-piece-ouvrir')]
+    expect(envoyees.map((b) => b.getAttribute('aria-label'))).toEqual(['Ouvrir « capture.png »', 'Télécharger « devis.pdf »'])
+
+    // L'image s'ouvre en grand ; Échap la referme.
+    await act(async () => envoyees[0]!.click())
+    const visionneuse = document.querySelector<HTMLDialogElement>('dialog.agent-visionneuse')!
+    expect(visionneuse.querySelector('img')?.getAttribute('src')).toBe('blob:apercu')
+    expect(visionneuse.getAttribute('aria-label')).toBe('capture.png')
+    await act(async () => void visionneuse.dispatchEvent(new Event('cancel', { cancelable: true })))
+    expect(document.querySelector('dialog.agent-visionneuse')).toBeNull()
+
+    // Le PDF se télécharge, sous son nom.
+    await act(async () => envoyees[1]!.click())
+    await attendre()
+    expect(clics).toHaveBeenCalledTimes(1)
+    expect((clics.mock.contexts[0] as HTMLAnchorElement).download).toBe('devis.pdf')
+  })
+
   it('du texte collé d’un tableur garde son texte, même s’il porte une image de lui-même', async () => {
     await act(async () => racine.render(<Harnais ici={SUR_T1} />))
     await attendre()
