@@ -18,9 +18,9 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createPrivateKey, sign } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CLI } from './bureau.ts'
 
@@ -89,9 +89,29 @@ export function jeton(ids: Identifiants, pem: string, maintenant = Date.now()): 
 const lire = (chemin: string) => (existsSync(chemin) ? readFileSync(chemin, 'utf8') : null)
 const IDS_FICHIER = join(homedir(), '.appstoreconnect/notak.json')
 
+/**
+ * Le `PATH` des constructions, avec en tête un dossier où `rsync` est celui d'Apple (`/usr/bin/rsync`), et lui seul.
+ * L'export d'Xcode (`exportArchive`) lance le rsync d'Apple, qui démarre sa moitié serveur par le `PATH` : avec le
+ * rsync 3 de Homebrew devant (`/opt/homebrew/bin`), les deux ne s'entendent pas (« syntax or usage error »,
+ * `exportArchive Copy failed`, code 70) et l'IPA ne se fait pas. Vu le 01/12/2026, une semaine après l'arrivée du
+ * rsync de Homebrew sur le Mac du runner. Le reste de Homebrew garde sa place.
+ */
+export function pathAvecRsyncApple(path: string | undefined, dossier: string): string {
+  return [dossier, ...(path ?? '').split(delimiter).filter((x) => x && x !== dossier)].join(delimiter)
+}
+
+let dossierRsync: string | null = null
+function avecRsyncApple(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (!dossierRsync) {
+    dossierRsync = mkdtempSync(join(tmpdir(), 'notak-rsync-'))
+    symlinkSync('/usr/bin/rsync', join(dossierRsync, 'rsync'))
+  }
+  return { ...env, PATH: pathAvecRsyncApple(env.PATH, dossierRsync) }
+}
+
 function lancer(cmd: string, args: string[], o: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): number {
   console.log(`\n$ ${cmd} ${args.join(' ')}`)
-  return spawnSync(cmd, args, { stdio: 'inherit', cwd: o.cwd ?? racine, env: o.env ?? process.env }).status ?? 1
+  return spawnSync(cmd, args, { stdio: 'inherit', cwd: o.cwd ?? racine, env: avecRsyncApple(o.env ?? process.env) }).status ?? 1
 }
 const sortie = (cmd: string, args: string[]) => spawnSync(cmd, args, { encoding: 'utf8' }).stdout ?? ''
 

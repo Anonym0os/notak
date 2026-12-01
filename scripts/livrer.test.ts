@@ -1,6 +1,6 @@
 import { generateKeyPairSync, verify } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { identifiants, identiteInstalleur, jeton, numeroDeBuild } from './livrer.ts'
+import { identifiants, identiteInstalleur, jeton, numeroDeBuild, pathAvecRsyncApple } from './livrer.ts'
 
 describe('la clé App Store Connect', () => {
   it('vient de l’environnement, sinon du fichier, sinon manque', () => {
@@ -39,5 +39,13 @@ describe('le jeton', () => {
     expect(JSON.parse(Buffer.from(tete, 'base64url').toString())).toEqual({ alg: 'ES256', kid: 'K', typ: 'JWT' })
     expect(JSON.parse(Buffer.from(corps, 'base64url').toString())).toEqual({ iss: 'E', iat: 1_000_000, exp: 1_001_200, aud: 'appstoreconnect-v1' })
     expect(verify('sha256', Buffer.from(`${tete}.${corps}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url'))).toBe(true)
+  })
+})
+
+describe('le PATH des constructions', () => {
+  it('met en tête le dossier du rsync d’Apple, une fois, et garde le reste dans son ordre', () => {
+    expect(pathAvecRsyncApple('/opt/homebrew/bin:/usr/bin:/bin', '/tmp/r')).toBe('/tmp/r:/opt/homebrew/bin:/usr/bin:/bin')
+    expect(pathAvecRsyncApple('/tmp/r:/opt/homebrew/bin', '/tmp/r')).toBe('/tmp/r:/opt/homebrew/bin')
+    expect(pathAvecRsyncApple(undefined, '/tmp/r')).toBe('/tmp/r')
   })
 })
