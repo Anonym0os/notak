@@ -127,6 +127,33 @@ describe('la mini-carte', () => {
     pointeur('pointerup', 0, 0)
   })
 
+  it('avec `zoomer`, la molette y zoome (vers le haut, on rapproche) et ne fait pas défiler ce qui est dessous ; sans, elle passe', () => {
+    act(() => definirAffichageMinicarte('toujours'))
+    const zoomer = vi.fn()
+    const dessous = vi.fn()
+    hote.addEventListener('wheel', dessous)
+    act(() => racine.render(<Minicarte lieu="carte" version={FORMES} formes={() => FORMES} vue={{ x: 0, y: 0, l: 80, h: 60 }} fenetre={FENETRE} aller={() => {}} zoomer={zoomer} />))
+    const roue = (deltaY: number) => {
+      const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY })
+      act(() => void minicarte()!.dispatchEvent(e))
+      return e
+    }
+    expect(roue(-100).defaultPrevented).toBe(true)
+    expect(zoomer.mock.calls[0]![0]).toBeGreaterThan(1)
+    roue(100)
+    expect(zoomer.mock.calls[1]![0]).toBeLessThan(1)
+    // Un cran vers le haut puis un vers le bas reviennent au même zoom.
+    expect(zoomer.mock.calls[0]![0] * zoomer.mock.calls[1]![0]).toBeCloseTo(1)
+    expect(dessous).not.toHaveBeenCalled()
+    expect(minicarte()!.title).toBe('Cliquez ou glissez pour déplacer la vue, la molette pour zoomer')
+
+    // La mini-carte de la toile n'a pas de zoom : la molette va à la toile.
+    act(() => racine.render(<Minicarte lieu="tableau" version={FORMES} formes={() => FORMES} vue={{ x: 0, y: 0, l: 80, h: 60 }} fenetre={FENETRE} aller={() => {}} />))
+    expect(roue(-100).defaultPrevented).toBe(false)
+    expect(dessous).toHaveBeenCalledTimes(1)
+    hote.removeEventListener('wheel', dessous)
+  })
+
   it('les formes se tracent dans le repère de la toile : quand la vue avance, seul le groupe se déplace', () => {
     act(() => definirAffichageMinicarte('toujours'))
     monter({ x: 0, y: 0, l: 80, h: 60 })

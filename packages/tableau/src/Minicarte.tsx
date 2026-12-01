@@ -14,7 +14,19 @@ interface Proprietes {
   fenetre: { l: number; h: number }
   /** Centre la vue sur ce point de la toile, sans changer le zoom. */
   aller(centre: { x: number; y: number }): void
+  /**
+   * Zoome la vue autour de son centre (`facteur` > 1 rapproche). Donné, la molette sur la mini-carte zoome et dézoome ;
+   * sans lui, elle passe à ce qui est dessous.
+   */
+  zoomer?(facteur: number): void
   lieu: 'tableau' | 'carte'
+}
+
+/** Le facteur d'un pas de molette : un cran de souris (100 px) zoome de 18 % environ, un pavé tactile à petits pas. */
+export function facteurMoletteMinicarte(e: Pick<WheelEvent, 'deltaY' | 'deltaMode'>): number {
+  // En lignes (Firefox, certaines souris), un cran vaut une ligne : 16 px.
+  const pas = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY
+  return Math.exp(-Math.max(-200, Math.min(200, pas)) * 0.002)
 }
 
 /**
@@ -23,9 +35,9 @@ interface Proprietes {
  * le dernier mouvement ; tant que le pointeur la survole ou la tire, elle reste.
  *
  * Un clic y centre la vue ; tirer le cadre de la vue la promène en gardant la prise. Pendant qu'on tire, le monde
- * montré est figé : il ne se recadre pas sous le pointeur.
+ * montré est figé : il ne se recadre pas sous le pointeur. Sur la carte mentale, la molette y zoome et dézoome.
  */
-export function Minicarte({ formes, version, vue, fenetre, aller, lieu }: Proprietes) {
+export function Minicarte({ formes, version, vue, fenetre, aller, zoomer, lieu }: Proprietes) {
   const affichage = useAffichageMinicarte()
   const [bouge, setBouge] = useState(false)
   const [survol, setSurvol] = useState(false)
@@ -51,6 +63,23 @@ export function Minicarte({ formes, version, vue, fenetre, aller, lieu }: Propri
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, y, l, h])
   useEffect(() => () => (clearTimeout(minuteur.current), cancelAnimationFrame(image.current)), [])
+
+  // La molette zoome la vue, au lieu de faire défiler la toile dessous. Écoutée à la main : celle de React est passive,
+  // et la page zoomerait (Ctrl) ou défilerait avec la vue.
+  const [noeud, setNoeud] = useState<HTMLDivElement | null>(null)
+  const zoomerCourant = useRef(zoomer)
+  zoomerCourant.current = zoomer
+  const avecZoom = !!zoomer
+  useEffect(() => {
+    if (!noeud || !avecZoom) return
+    const roue = (e: WheelEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.deltaY !== 0) zoomerCourant.current?.(facteurMoletteMinicarte(e))
+    }
+    noeud.addEventListener('wheel', roue, { passive: false })
+    return () => noeud.removeEventListener('wheel', roue)
+  }, [noeud, avecZoom])
 
   const allerALImage = (ou: { x: number; y: number }) => {
     const premier = !enAttente.current
@@ -94,12 +123,13 @@ export function Minicarte({ formes, version, vue, fenetre, aller, lieu }: Propri
 
   return (
     <div
+      ref={setNoeud}
       className="notak-minicarte"
       data-lieu={lieu}
       data-visible={visible || undefined}
       data-tire={tire ? '' : undefined}
       aria-hidden={!visible}
-      title={t('minicarte.aide')}
+      title={t(zoomer ? 'minicarte.aideZoom' : 'minicarte.aide')}
       style={{ width: cadre.l, height: cadre.h }}
       onPointerEnter={() => setSurvol(true)}
       onPointerLeave={() => setSurvol(false)}

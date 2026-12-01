@@ -1463,6 +1463,14 @@ function Grand({ id, contexte, changer }: { id: Id; contexte: ContexteToile; cha
                     return { ...c, x: f.l / 2 - ou.x * c.z, y: f.h / 2 - ou.y * c.z }
                   })
                 }}
+                zoomer={(facteur) => {
+                  arreterAnimation()
+                  setSurvol(null)
+                  poser((c) => {
+                    const f = fenetreDe(surface.current)
+                    return zoomAutour(c, facteur, { x: f.l / 2, y: f.h / 2 })
+                  })
+                }}
               />
             )}
             <BarreBas
