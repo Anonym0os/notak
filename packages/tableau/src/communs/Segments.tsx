@@ -60,7 +60,8 @@ export function Segments<V = string>({ options, mode = 'choix', valeur, onChange
             onClick={() => onChange(o.valeur)}
             {...etat}
           >
-            {o.libelle}
+            {/* Un libellé trop long pour sa part du rail finit en points de suspension, au lieu de déborder des deux côtés. */}
+            {typeof o.libelle === 'string' ? <span className="notak-seg-libelle">{o.libelle}</span> : o.libelle}
             {o.detail && <small>{o.detail}</small>}
           </button>
         )

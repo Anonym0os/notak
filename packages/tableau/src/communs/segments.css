@@ -45,6 +45,12 @@
   flex: 1 1 0;
 }
 
+.notak-seg-libelle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .notak-seg > button:hover:not(:disabled, [aria-pressed='true'], [aria-checked='true'], [aria-selected='true']) {
   color: var(--notak-ctl-texte);
 }
