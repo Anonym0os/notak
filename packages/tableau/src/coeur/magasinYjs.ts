@@ -385,8 +385,32 @@ export function creerMagasinYjs(doc: Y.Doc, id?: Id, options: { auteur?(): Auteu
     }
   }
 
+  // Les origines des mises à jour d'ailleurs (le serveur, un autre onglet), suivies le temps qu'on les écoute.
+  let suivis = 0
+  const suivies = new Set<unknown>()
+  const suivreOrigine = (tr: Y.Transaction) => {
+    if (tr.local || tr.origin == null || historique.trackedOrigins.has(tr.origin)) return
+    historique.addTrackedOrigin(tr.origin)
+    suivies.add(tr.origin)
+  }
+
   return {
     lire,
+    suivreLesAutres() {
+      // Ce qui précède reste un pas à part.
+      historique.stopCapturing()
+      if (suivis++ === 0) doc.on('beforeTransaction', suivreOrigine)
+      let fini = false
+      return () => {
+        if (fini) return
+        fini = true
+        historique.stopCapturing()
+        if (--suivis > 0) return
+        doc.off('beforeTransaction', suivreOrigine)
+        for (const o of suivies) historique.removeTrackedOrigin(o)
+        suivies.clear()
+      }
+    },
     ecouter(f) {
       ecouteurs.add(f)
       return () => ecouteurs.delete(f)
@@ -545,6 +569,7 @@ export function creerMagasinYjs(doc: Y.Doc, id?: Id, options: { auteur?(): Auteu
       arbres.unobserve(changer)
       index.detruire()
       meta.unobserve(changer)
+      doc.off('beforeTransaction', suivreOrigine)
       historique.destroy()
       ecouteurs.clear()
     },

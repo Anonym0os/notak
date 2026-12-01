@@ -77,6 +77,39 @@ describe('magasin Yjs', () => {
     expect(ma.lire().elements).toEqual([])
   })
 
+  it('ce que l’autre écrit pendant qu’on le suit (l’agent sollicité) fait un pas : Annuler le défait d’un coup, Rétablir le rend', () => {
+    const { ma, mb } = relies()
+    // Hors suivi, ce que fait B n'entre pas dans l'historique de A.
+    mb.faire([{ type: 'creer', element: note(1) }])
+    expect(ma.peutAnnuler()).toBe(false)
+
+    const arreter = ma.suivreLesAutres!()
+    mb.faire([{ type: 'creer', element: note(2) }])
+    mb.faire([{ type: 'creer', element: note(3) }])
+    // Un geste de A pendant ce temps reste un pas à lui.
+    ma.faire([{ type: 'creer', element: note(4) }])
+    mb.faire([{ type: 'creer', element: note(5) }])
+    arreter()
+    // Après l'arrêt, ce que fait B n'entre plus.
+    mb.faire([{ type: 'creer', element: note(6) }])
+    const x = () => ma.lire().elements.map((e) => e.x)
+    expect(x()).toEqual([1, 2, 3, 4, 5, 6])
+
+    expect(ma.annuler()).toBe(true)
+    expect(x()).toEqual([1, 2, 3, 4, 6])
+    expect(ma.annuler()).toBe(true)
+    expect(x()).toEqual([1, 2, 3, 6])
+    expect(ma.annuler()).toBe(true)
+    expect(x()).toEqual([1, 6])
+    expect(ma.peutAnnuler()).toBe(false)
+    // Chez B aussi.
+    expect(mb.lire().elements.map((e) => e.x)).toEqual([1, 6])
+    expect(ma.retablir()).toBe(true)
+    expect(x()).toEqual([1, 2, 3, 6])
+    // Arrêter deux fois ne défait rien.
+    arreter()
+  })
+
   it('rétablit un geste annulé', () => {
     const { ma, mb } = relies()
     const n = note(1)

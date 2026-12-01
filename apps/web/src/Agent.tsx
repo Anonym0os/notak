@@ -313,6 +313,9 @@ interface TourSuivi {
   envoye: boolean
 }
 
+/** Après la fin d'un tour, combien de temps ses dernières écritures rejoignent encore son pas d'historique. */
+export const SUIVI_ECRITURES_MS = 1000
+
 /** Une pièce jointe au message qu'on écrit : partie dès qu'on l'ajoute, prête quand l'outil a rendu son identifiant. */
 export interface PieceAgent {
   cle: string
@@ -497,6 +500,19 @@ export function useAgent(ici: Ici | null, espace?: EspaceNavigable) {
   const idTour = tour?.id ?? null
   const origine = tour?.tableau ?? null
   const envoye = tour?.envoye ?? false
+
+  // Ce que l'agent écrit sur ce tableau pendant un tour lancé d'ici fait un pas de son historique : Annuler le défait
+  // d'un coup, Rétablir le rend. Une seconde de plus après la fin, pour ses dernières écritures, en route quand le
+  // journal a dit qu'il avait fini. L'onglet qui n'a fait que suivre le tour ne s'en charge pas.
+  useEffect(() => {
+    if (!idTour || !origine || !envoye || !espace) return
+    // Sur la toile ou l'élément qu'on regarde seulement : depuis la bibliothèque, ce serait ouvrir le tableau du dossier.
+    const ou = iciCourant.current
+    if (ou?.tableau !== origine || (ou.vue !== 'toile' && ou.vue !== 'element')) return
+    const arreter = espace.magasin?.(origine)?.suivreLesAutres?.()
+    if (!arreter) return
+    return () => void setTimeout(arreter, SUIVI_ECRITURES_MS)
+  }, [idTour, origine, envoye, espace])
   useEffect(() => {
     if (!idTour || !origine) return
     let vivant = true

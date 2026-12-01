@@ -109,6 +109,37 @@ describe('L’agent, pour cette personne', () => {
     expect([...hote.querySelectorAll('.agent-echange p')].map((p) => p.textContent)).toEqual([VU.texte, REPONSE.texte])
   })
 
+  it('ce que l’agent écrit pendant un tour lancé d’ici fait un pas de l’historique du tableau, fermé une seconde après la fin', async () => {
+    let fini = false
+    reponses = [
+      (chemin, init) => {
+        if (init?.method === 'POST') return { tour: TOUR, etat: 'queued' }
+        if (chemin.includes('/tours/')) {
+          fini = true
+          return { tour: TOUR, etat: 'done', fini: true, texte: REPONSE.texte, echec: null, cartes: [] }
+        }
+        return { agent: 'Fram', disponible: true, echanges: fini ? [VU, REPONSE] : [], tour: null }
+      },
+    ]
+    const arreter = vi.fn()
+    const suivreLesAutres = vi.fn(() => arreter)
+    const magasin = vi.fn(() => ({ suivreLesAutres }))
+    const espace = { magasin, tableau: () => null } as unknown as EspaceNavigable
+    await act(async () => racine.render(<Harnais ici={SUR_T1} espace={espace} />))
+    await attendre()
+    expect(suivreLesAutres).not.toHaveBeenCalled()
+    await ecrire('Range ce tableau.')
+    await attendre()
+    expect(magasin).toHaveBeenCalledWith('t1')
+    expect(suivreLesAutres).toHaveBeenCalledTimes(1)
+    // Le tour fini, ses dernières écritures ont encore une seconde pour rejoindre son pas.
+    await attendre(50)
+    expect(hote.querySelector('.agent-travaille')).toBeNull()
+    expect(arreter).not.toHaveBeenCalled()
+    await attendre(1100)
+    expect(arreter).toHaveBeenCalledTimes(1)
+  })
+
   it('suit le tour depuis le tableau d’où il est parti quand on écrit ensuite d’ailleurs, et garde le fil à l’écran', async () => {
     // L'agent mène la personne ailleurs pendant qu'il travaille : la bulle la suit, le tour ne se perd pas.
     let fini = false

@@ -41,6 +41,12 @@ export interface Magasin {
   trace?(id: Id): Trace | undefined
   /** Une ligne d'un élément écrite à plusieurs (le titre d'une liste de tâches), créée au besoin. Même absence. */
   ligne?(id: Id): YText
+  /**
+   * Ce que d'autres écrivent à partir de maintenant (l'agent qu'on vient de solliciter) entre dans l'historique, en un
+   * seul pas, jusqu'à l'appel de ce qu'elle rend : Annuler le défait d'un coup, Rétablir le rend. Un geste fait ici
+   * entre-temps reste un pas à lui. Absent d'un magasin qui n'est pas partagé.
+   */
+  suivreLesAutres?(): () => void
   annuler(): boolean
   retablir(): boolean
   /** Il y a un geste à annuler (ou à rétablir) : l'en-tête grise ses boutons sinon. Prévient `ecouter` quand cela change. */
