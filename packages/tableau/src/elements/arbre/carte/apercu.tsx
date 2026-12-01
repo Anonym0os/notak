@@ -103,7 +103,7 @@ export const ApercuStructure = memo(function ApercuStructure({ structure, squele
       )}
       <g fill="none" strokeLinecap="round" strokeWidth={1.1} filter={squelette?.main ? `url(#${idFiltre})` : undefined}>
         {d.liens.map((lien) => {
-          const [p, e] = [d.boites.get(lien.de), d.boites.get(lien.vers)]
+          const [p, e] = [d.boites.get(lien.depuis ?? lien.de), d.boites.get(lien.vers)]
           if (!p || !e) return null
           if (!squelette) return <path key={lien.vers} d={cheminBranche(p, e, lien.cote, lien.forme)} stroke={couleur(lien.vers)} />
           const classe = squelette[rangDe(lien.de)]
@@ -111,8 +111,8 @@ export const ApercuStructure = memo(function ApercuStructure({ structure, squele
           if (epaisseur <= 0 || classe.motif === 'aucun') return null
           // La structure garde ses formes propres (arbre, droite des chronologies) ; carte, logique et coude suivent le squelette.
           const forme = lien.forme === 'courbe' || lien.forme === 'coudee' ? classe.branche : lien.forme
-          const [parent, enfant] = [souligne(classe.forme) ? 0.8 : 0, souligne(squelette[rangDe(lien.vers)].forme) ? 0.8 : 0]
-          const s = { parent, enfant, centre: lien.de === central, radial: true }
+          const [parent, enfant] = [souligne(squelette[rangDe(lien.depuis ?? lien.de)].forme) ? 0.8 : 0, souligne(squelette[rangDe(lien.vers)].forme) ? 0.8 : 0]
+          const s = { parent, enfant, centre: (lien.depuis ?? lien.de) === central, radial: true }
           const effile = squelette.effile && s.centre ? cheminEffile(p, e, lien.cote, forme, s, epaisseur) : null
           return effile ? (
             <path key={lien.vers} d={effile} fill={couleur(lien.vers)} stroke="none" />

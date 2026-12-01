@@ -381,10 +381,12 @@ function tracer(id: Id, r: Rangement, d: Disposition, grille: { xs: number[]; ys
       for (const x of r.enfants) lien(x, r.famille === 'arbre-hd' ? 'haut' : 'bas', r.famille === 'arbre-g' ? 'arbre-g' : 'arbre')
       break
     case 'chrono-h':
-      for (const x of r.enfants) lien(x, 'droite', 'droite')
-      break
     case 'chrono-v':
-      for (const x of r.enfants) lien(x, 'bas', 'droite')
+      // L'axe va du parent au premier, puis de chacun au suivant : jamais à travers un sujet.
+      r.enfants.forEach((x, i) => {
+        const depuis = i > 0 ? r.enfants[i - 1] : undefined
+        d.liens.push({ de: id, vers: x, cote: r.famille === 'chrono-h' ? 'droite' : 'bas', forme: 'droite', ...(depuis && d.boites.has(depuis) ? { depuis } : {}) })
+      })
       break
     case 'accolade-d':
     case 'accolade-g': {

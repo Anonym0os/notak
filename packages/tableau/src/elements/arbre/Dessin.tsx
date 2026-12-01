@@ -164,7 +164,9 @@ export const Dessin = memo(function Dessin({ arbre, lecture: l, disposition: d, 
       ))}
       <g className="notak-arbre-branches" fill="none" strokeLinecap="round">
         {d.liens.map((lien) => {
-          const p = d.boites.get(lien.de)
+          // Le trait part du parent, ou du frère d'avant sur l'axe d'une chronologie ; son style reste celui du parent.
+          const depart = lien.depuis ?? lien.de
+          const p = d.boites.get(depart)
           const e = d.boites.get(lien.vers)
           if (!p || !e || lien.forme === 'aucune' || !vu(lien.vers)) return null
           const style = brancheDe(l, lien.de, globales, theme)
@@ -176,7 +178,7 @@ export const Dessin = memo(function Dessin({ arbre, lecture: l, disposition: d, 
           if (forme === 'aucune' || style.motif === 'aucun' || epaisseur <= 0) return null
           // Un sujet souligné : l'épaisseur de son trait (la branche suit son axe) ; le central : ses coudes sortent de dessous.
           const soulignement = (id: Id) => (souligne(habits.get(id)!.forme) ? epaisseurSouligne(habits.get(id)!) : 0)
-          const s = { parent: soulignement(lien.de), enfant: soulignement(lien.vers), centre: lien.de === l.central, radial: style.radial }
+          const s = { parent: soulignement(depart), enfant: soulignement(lien.vers), centre: depart === l.central, radial: style.radial }
           const trait = couleur(lien.vers) ?? encre
           const effile = style.effilee ? cheminEffile(p, e, lien.cote, forme, s, epaisseur) : null
           const [[ax, ay], [bx, by]] = extremites(p, e, lien.cote, s)

@@ -23,6 +23,11 @@ export interface Lien {
   cote: Cote
   /** `arbre` : un tronc sur le bord gauche du parent, un coude vers chaque enfant ; `arbre-g` : sur le bord droit. */
   forme: StyleBranche | 'arbre' | 'arbre-g'
+  /**
+   * Le sujet d'où le trait part, quand ce n'est pas le parent : sur l'axe d'une chronologie, le frère d'avant. Tiré du
+   * parent, le trait vers le cinquième traverserait les quatre premiers.
+   */
+  depuis?: Id
 }
 
 /** Un trait propre à une structure (l'arête d'un poisson, l'accolade, la grille d'une matrice), en chemin SVG. */

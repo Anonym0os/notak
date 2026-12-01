@@ -67,6 +67,25 @@ describe('disposer une carte', () => {
     sansChevauchement(d.boites)
   })
 
+  it('chronologie : l’axe va du parent au premier, puis de chacun au suivant, sans traverser aucun sujet', () => {
+    for (const structure of ['chronologie-horizontale', 'chronologie-verticale'] as const) {
+      const { a, principaux } = carte(4, 1, structure)
+      const l = lire(a)
+      const d = disposer(l, () => TAILLE)
+      const axe = d.liens.filter((x) => x.de === l.central)
+      expect(axe.map((x) => [x.depuis, x.vers])).toEqual(principaux.map((p, i) => [i === 0 ? undefined : principaux[i - 1], p]))
+      // Aucun segment de l'axe ne passe sur un autre sujet que ses deux bouts.
+      for (const x of axe) {
+        const [p, e] = [d.boites.get(x.depuis ?? x.de)!, d.boites.get(x.vers)!]
+        const segment: Boite =
+          structure === 'chronologie-horizontale'
+            ? { x: p.x + p.l, y: p.y + p.h / 2, l: e.x - (p.x + p.l), h: 0.1 }
+            : { x: p.x + p.l / 2, y: p.y + p.h, l: 0.1, h: e.y - (p.y + p.h) }
+        for (const [id, b] of d.boites) if (id !== x.vers && id !== (x.depuis ?? x.de)) expect(chevauchent(segment, b)).toBe(false)
+      }
+    }
+  })
+
   it('un sujet replié ne dispose pas ses enfants', () => {
     const { a, principaux } = carte(1, 3)
     const d = disposer(lire(basculerRepli(a, principaux[0]!)), () => TAILLE)
