@@ -1177,6 +1177,10 @@ export function FilAgent({ agent }: { agent: Agent }) {
     if (l && enBas.current) l.scrollTop = l.scrollHeight
   })
 
+  const consigne = tour
+    ? t('agent.placeholder.pendant', { nom })
+    : t(biblio ? 'agent.placeholder.bibliotheque' : genreOuvert === 'document' ? 'agent.placeholder.page' : genreOuvert === 'arbre' ? 'agent.placeholder.carte' : 'agent.placeholder', { nom })
+
   // Le champ grandit avec ce qu'on écrit, jusqu'à sa hauteur maximale.
   useLayoutEffect(() => {
     const c = champ.current
@@ -1185,9 +1189,15 @@ export function FilAgent({ agent }: { agent: Agent }) {
     // sa hauteur maximale seulement, le champ défile.
     c.style.height = 'auto'
     const bordures = c.offsetHeight - c.clientHeight
-    c.style.height = `${c.scrollHeight + bordures}px`
-    c.style.overflowY = c.scrollHeight + bordures > c.offsetHeight ? 'auto' : 'hidden'
-  }, [message])
+    // Vide, le champ se mesure à sa consigne : WebKit (l'app de Mac, l'iPhone) ne compte pas une consigne repliée sur
+    // deux lignes dans `scrollHeight`, et la seconde sortait coupée par le bas. Le temps de la mesure seulement.
+    const vide = c.value === ''
+    if (vide) c.value = c.placeholder
+    const hauteur = c.scrollHeight + bordures
+    if (vide) c.value = ''
+    c.style.height = `${hauteur}px`
+    c.style.overflowY = !vide && hauteur > c.offsetHeight ? 'auto' : 'hidden'
+  }, [message, consigne])
 
   const soumettre = (e: FormEvent) => {
     e.preventDefault()
@@ -1329,14 +1339,7 @@ export function FilAgent({ agent }: { agent: Agent }) {
             onChange={(e) => setMessage(e.target.value)}
             onKeyDown={touche}
             onPaste={coller}
-            placeholder={
-              tour
-                ? t('agent.placeholder.pendant', { nom })
-                : t(
-                    biblio ? 'agent.placeholder.bibliotheque' : genreOuvert === 'document' ? 'agent.placeholder.page' : genreOuvert === 'arbre' ? 'agent.placeholder.carte' : 'agent.placeholder',
-                    { nom },
-                  )
-            }
+            placeholder={consigne}
             aria-label={t('agent.demander', { nom })}
             rows={1}
             maxLength={MESSAGE_MAX}
