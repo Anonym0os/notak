@@ -109,7 +109,8 @@ export function habitDe(l: Lecture, id: Id, theme: Theme, compacte = false): Hab
   const bordureBranche = !!sq && !s?.bordure && !souligne(forme) && (epaisseurBordure ?? 0) > 0
   return {
     police,
-    graisse: s?.graisse ?? (s?.gras === undefined ? (sc?.graisse ?? t.graisse) : s.gras ? 700 : 400),
+    // « Très important » se lit aussi en gras, comme sa vignette du style rapide.
+    graisse: s?.graisse ?? (s?.gras === undefined ? (sujet?.classe === 'important' ? 700 : (sc?.graisse ?? t.graisse)) : s.gras ? 700 : 400),
     italique: !!s?.italique,
     barre: !!s?.barre,
     souligne: !!s?.souligne,
@@ -244,19 +245,22 @@ export function couleursDe(h: Habit, rang: Rang, theme: Theme, classe: Sujet['cl
   const sansFond = h.motifRemplissage === 'aucun'
   // Un sous-sujet du premier niveau, cadré : sa branche, en filigrane.
   const fondBranche = !sansFond && h.fondBranche && h.remplissage === undefined && couleurBranche ? avecOpacite(teinte, h.fondBranche) : null
-  const fond = sansFond
-    ? 'none'
-    : (h.remplissage ??
-      fondBranche ??
-      (rang === 'central' ? 'var(--notak-arbre-central)' : h.plein ? teinte : rang === 'flottant' ? (theme.fond ? fondTheme : 'var(--notak-arbre-flottant)') : rang === 'principal' ? fondTheme : 'none'))
-  const plein = !sansFond && (h.remplissage !== undefined || fondBranche !== null || rang === 'central' || h.plein)
+  const fondRang = h.remplissage ?? fondBranche ?? (rang === 'central' ? 'var(--notak-arbre-central)' : h.plein ? teinte : rang === 'flottant' ? (theme.fond ? fondTheme : 'var(--notak-arbre-flottant)') : rang === 'principal' ? fondTheme : 'none')
+  // Un sujet que le thème laisse sans fond (un sous-sujet loin du central) en reçoit un quand on le lui demande : un motif
+  // de remplissage choisi, ou le rang « très important ». C'est sa teinte en filigrane, comme le fond d'un sous-sujet du
+  // premier niveau ; sans cela, le choix s'enregistrait et ne se voyait pas.
+  const filigrane = !sansFond && fondRang === 'none' && (h.motifRemplissage !== undefined || classe === 'important') ? avecOpacite(teinte, classe === 'important' ? 0.14 : (theme.sous.fondNiveau2 ?? 0.2)) : null
+  const fond = sansFond ? 'none' : (filigrane ?? fondRang)
+  const plein = !sansFond && (h.remplissage !== undefined || fondBranche !== null || filigrane !== null || rang === 'central' || h.plein)
   // Sur le filigrane de la branche, le texte se lit comme sur le fond de la carte.
   // Un fond hachuré est pâle : le texte y est celui du thème, pas celui d'un fond plein.
-  const surFond = plein && fondBranche === null && !(h.motifRemplissage && h.motifRemplissage !== 'plein' && h.motifRemplissage !== 'plein-main')
+  const surFond = plein && fondBranche === null && filigrane === null && !(h.motifRemplissage && h.motifRemplissage !== 'plein' && h.motifRemplissage !== 'plein-main')
   const sousSombre = rang === 'sous' && theme.sous.texteBranche && couleurBranche ? encreDeBranche(teinte, theme.fond, texteTheme) : null
   const encre = h.couleurTexte ?? (surFond ? (rang === 'central' && !h.remplissage ? 'var(--notak-arbre-sur-plein)' : sur(fond)) : classe === 'secondaire' ? CLASSES.secondaire : (sousSombre ?? texteTheme))
   const sansBordure = h.motifBordure === 'aucun' || h.epaisseurBordure === 0
-  const bordure = sansBordure ? 'none' : (h.bordure ?? (rang === 'flottant' || (rang === 'principal' && !h.plein) || h.bordureBranche ? teinte : 'none'))
+  // De même pour la bordure : un motif choisi, ou un rang d'importance, la fait paraître, de la couleur de la branche.
+  const bordureDemandee = h.motifBordure !== undefined || classe === 'important' || classe === 'secondaire'
+  const bordure = sansBordure ? 'none' : (h.bordure ?? (rang === 'flottant' || (rang === 'principal' && !h.plein) || h.bordureBranche || bordureDemandee ? teinte : 'none'))
   return { teinte, fond, plein, encre, bordure }
 }
 

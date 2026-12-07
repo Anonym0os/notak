@@ -295,7 +295,9 @@ thème compris), « Multiple » quand les objets diffèrent, et se grise quand i
   **Réinitialiser le style**, visibles seulement quand ils servent.
 
 Des règles lient des réglages : « aucune bordure » met l'épaisseur à 0, un motif choisi à 0 la remet à 2 ; une couleur de
-remplissage choisie sans remplissage le rend plein ; « aucune » ligne de branche met l'épaisseur à 0.
+remplissage choisie sans remplissage le rend plein ; « aucune » ligne de branche met l'épaisseur à 0. Un sujet que le
+thème laisse sans fond ni bordure (un sous-sujet loin du central) en prend dès qu'on lui choisit un motif ou un rang
+d'importance : la teinte de sa branche, en filigrane pour le fond (Très important : fond rouge pâle et gras).
 
 **Relation** : forme (courbe, droite, anguleuse, zigzag, et leurs trois « souples »), pointe de début, motif de ligne
 (sept), pointe de fin, épaisseur, couleur, texte. **Limite** : forme (rectangle, rectangle arrondi, polygone, festons,

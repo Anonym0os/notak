@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Arbre, Id } from '../../../coeur/tableau'
+import type { Arbre, Id, StyleSujet } from '../../../coeur/tableau'
 import { ajouterLimite, ajouterRelation, ajouterResume } from './elements'
 import { appliquerGeste } from './gestes'
 import {
@@ -106,6 +106,30 @@ describe('les valeurs effectives d’un sujet', () => {
     expect(v.motifBordure).toBe('aucun')
     expect(v.epaisseurBordure).toBe(0)
     expect(v).toMatchObject({ graisse: 300, barre: true, casse: 'majuscules', taille: 22, surcharge: true })
+  })
+
+  // Le ticket « Impossible de changer le style d'une case » (01/12/2026) : sur un sous-sujet loin du central, que le
+  // thème laisse sans fond ni bordure, un motif choisi s'enregistrait sans rien changer, et le panneau restait à « Aucun ».
+  it('un sous-sujet sans fond ni bordure en prend quand on choisit un motif ou « très important »', () => {
+    const { a, aa } = carte()
+    let b: Arbre, aaa: Id
+    ;[b, aaa] = ajouterEnfant(a, aa, 'AAA')
+    const avant = valeursDe(b, lire(b), aaa)
+    expect(avant.motifRemplissage).toBe('aucun')
+    expect(avant.motifBordure).toBe('aucun')
+    const style = (patch: Partial<StyleSujet>) => appliquerGeste(b, { type: 'style', ids: [aaa], style: patch }, () => 'x')!.arbre
+    const remplie = style(patchMotifRemplissage('plein'))
+    const rempli = valeursDe(remplie, lire(remplie), aaa)
+    expect(rempli.motifRemplissage).toBe('plein')
+    expect(rempli.remplissage).not.toBeNull()
+    const borde = style(patchMotifBordure('plein', avant.epaisseurBordure))
+    expect(valeursDe(borde, lire(borde), aaa)).toMatchObject({ motifBordure: 'plein', epaisseurBordure: 2 })
+    expect(valeursDe(borde, lire(borde), aaa).bordure).not.toBeNull()
+    const important = appliquerGeste(b, { type: 'porter', ids: [aaa], champ: 'classe', valeur: 'important' }, () => 'x')!.arbre
+    const v = valeursDe(important, lire(important), aaa)
+    expect(v.remplissage).not.toBeNull()
+    expect(v.bordure).not.toBeNull()
+    expect(v.graisse).toBe(700)
   })
 
   it('la largeur mesurée est celle du sujet, la largeur imposée la remplace', () => {
