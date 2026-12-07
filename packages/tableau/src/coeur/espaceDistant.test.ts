@@ -1,7 +1,7 @@
 import * as Y from 'yjs'
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness'
 import { describe, expect, it } from 'vitest'
-import { type Connexion, type Reseau, creerEspaceDistant, presenceDe } from './espaceDistant'
+import { type Connexion, type Reseau, creerEspaceDistant, memesPresences, presenceDe } from './espaceDistant'
 
 const utilisateur = { id: 'u1', nom: 'Samy', couleur: '#2f6feb' }
 
@@ -212,5 +212,52 @@ describe('faire lâcher un élément à quelqu’un', () => {
     expect(recu).toEqual([['n1'], ['n2']])
     a.e.detruire()
     b.e.detruire()
+  })
+
+  // Le ticket « Ralentissement du déplacement sur les mindmaps » (02/12/2026) : chaque mouvement de pointeur, le sien
+  // comme celui d'un autre, refaisait toute la toile.
+  it('son propre curseur ne prévient personne ; celui d’un autre, si, et la liste change alors', () => {
+    const [aa, ab] = [new Awareness(new Y.Doc()), new Awareness(new Y.Doc())]
+    for (const [de, vers] of [[aa, ab], [ab, aa]] as const)
+      de.on('update', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origine: unknown) => {
+        if (origine !== 'distant') applyAwarenessUpdate(vers, encodeAwarenessUpdate(de, [...added, ...updated, ...removed]), 'distant')
+      })
+    const monter = (awareness: Awareness, u = utilisateur) => {
+      const reseau: Reseau = {
+        connecter: (): Connexion => ({ awareness, lectureSeule: () => false, refuse: () => false, synchronise: () => true, detruire() {} }),
+        async declarer() {},
+      }
+      const e = creerEspaceDistant({ racine: 'R', utilisateur: u, reseau })
+      e.retenir?.('R')
+      e.magasin('R')
+      return { e, presence: e.presence!('R')! }
+    }
+    const a = monter(aa)
+    const b = monter(ab, { id: 'u2', nom: 'Geoffrey', couleur: '#f08c00' })
+    let prevenu = 0
+    a.presence.ecouter(() => prevenu++)
+    const avant = a.presence.autres()
+    expect(avant.map((p) => p.utilisateur.nom)).toEqual(['Geoffrey'])
+    for (let i = 0; i < 5; i++) a.presence.signaler({ curseur: { x: i, y: i } })
+    a.presence.signaler({ selection: ['n1'] })
+    expect(prevenu).toBe(0)
+    expect(a.presence.autres()).toBe(avant)
+    b.presence.signaler({ curseur: { x: 3, y: 4 } })
+    expect(prevenu).toBe(1)
+    expect(a.presence.autres()).not.toBe(avant)
+    expect(a.presence.autres()[0]!.curseur).toEqual({ x: 3, y: 4 })
+    a.e.detruire()
+    b.e.detruire()
+  })
+})
+
+describe('memesPresences', () => {
+  const p = (curseur: { x: number; y: number } | null, selection: string[] = []) => ({ client: 1, utilisateur: { id: 'u', nom: 'U', couleur: '#000' }, curseur, selection, edition: null })
+  it('compare tout, ou tout sauf les curseurs', () => {
+    expect(memesPresences([p({ x: 1, y: 1 })], [p({ x: 1, y: 1 })])).toBe(true)
+    expect(memesPresences([p({ x: 1, y: 1 })], [p({ x: 2, y: 1 })])).toBe(false)
+    expect(memesPresences([p({ x: 1, y: 1 })], [p(null)], true)).toBe(true)
+    expect(memesPresences([p(null, ['a'])], [p(null, ['b'])], true)).toBe(false)
+    expect(memesPresences([p(null)], [], true)).toBe(false)
   })
 })

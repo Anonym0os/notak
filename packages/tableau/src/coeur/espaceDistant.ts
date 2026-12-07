@@ -126,6 +126,32 @@ export function presenceDe(client: number, etat: Record<string, unknown>): Prese
   }
 }
 
+/**
+ * Deux listes de présences disent la même chose : mêmes clients, mêmes personnes, mêmes curseurs, mêmes sélections et
+ * mêmes écritures. `sansCurseurs` ignore les curseurs : ce que lit la toile, qui n'a pas à se refaire quand un
+ * pointeur bouge.
+ */
+export function memesPresences(a: readonly Presence[], b: readonly Presence[], sansCurseurs = false): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  return a.every((x, i) => {
+    const y = b[i]!
+    const u = x.utilisateur
+    const v = y.utilisateur
+    return (
+      x.client === y.client &&
+      u.id === v.id &&
+      u.nom === v.nom &&
+      u.couleur === v.couleur &&
+      u.photo === v.photo &&
+      x.edition === y.edition &&
+      x.selection.length === y.selection.length &&
+      x.selection.every((id, j) => id === y.selection[j]) &&
+      (sansCurseurs || (x.curseur === null ? y.curseur === null : y.curseur !== null && x.curseur.x === y.curseur.x && x.curseur.y === y.curseur.y))
+    )
+  })
+}
+
 /** L'espace d'un compte : les tableaux sont des documents Yjs, ouverts à la demande et refermés quand plus rien ne les regarde. */
 export function creerEspaceDistant(options: OptionsEspaceDistant): EspaceDistant {
   const { racine, reseau, memoire } = options
@@ -200,9 +226,27 @@ export function creerEspaceDistant(options: OptionsEspaceDistant): EspaceDistant
     const envoyees: Record<number, { ids: Id[]; n: number }> = {}
     const traitees = new Map<number, number>()
     let compteur = 0
+    const lireAutres = (): Presence[] => {
+      const a = e.connexion?.awareness
+      const liste: Presence[] = []
+      if (a) {
+        for (const [client, etat] of a.getStates()) {
+          if (client === a.clientID) continue
+          const p = presenceDe(client, etat)
+          if (p) liste.push(p)
+        }
+      }
+      return liste.sort((x, y) => x.client - y.client)
+    }
     signal.f = () => {
-      cache = null
-      for (const f of locaux) f()
+      // L'awareness prévient aussi de nos propres changements (notre curseur, dix fois par seconde quand on bouge) :
+      // la liste des autres n'a alors pas bougé, elle garde son identité et personne n'est prévenu. Sans cela, chaque
+      // mouvement refaisait toute la toile.
+      const neuve = lireAutres()
+      if (!cache || !memesPresences(cache, neuve)) {
+        cache = neuve
+        for (const f of locaux) f()
+      }
       const a = e.connexion?.awareness
       if (!a) return
       for (const [client, etat] of a.getStates()) {
@@ -238,18 +282,7 @@ export function creerEspaceDistant(options: OptionsEspaceDistant): EspaceDistant
         if (etat.edition !== undefined) a.setLocalStateField('edition', local.edition)
       },
       autres() {
-        if (cache) return cache
-        const a = e.connexion?.awareness
-        const liste: Presence[] = []
-        if (a) {
-          for (const [client, etat] of a.getStates()) {
-            if (client === a.clientID) continue
-            const p = presenceDe(client, etat)
-            if (p) liste.push(p)
-          }
-        }
-        liste.sort((x, y) => x.client - y.client)
-        return (cache = liste)
+        return (cache ??= lireAutres())
       },
       ecouter(f) {
         locaux.add(f)

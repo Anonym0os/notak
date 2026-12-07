@@ -76,6 +76,7 @@ import { Minicarte } from './Minicarte'
 import { PastilleAutre } from './PastilleAutre'
 import { PointActivite } from './PointActivite'
 import { PointeursBord } from './PointeursBord'
+import { useAutres, usePresents } from './presents'
 import type { CibleBord } from './coeur/pointeurs'
 import { lignesDeTrace } from './trace'
 import { personneAJour } from './personne'
@@ -390,6 +391,22 @@ function CurseurAutre({ presence: a, echelle }: { presence: Presence; echelle: n
     </div>
   )
 }
+/** Les curseurs des autres : seuls à se refaire quand un pointeur bouge. */
+function CurseursAutres({ presence, echelle }: { presence: Services['presence']; echelle: number }) {
+  const autres = useAutres(presence)
+  return autres.map((a) => (a.curseur ? <CurseurAutre key={a.client} presence={a} echelle={echelle} /> : null))
+}
+
+/** Les pointeurs de bord : le curseur des autres quand il sort de la vue, et ce qu'ils viennent de toucher. */
+function PointeursBordAutres({ presence, activite, camera, vue, aller }: { presence: Services['presence']; activite: readonly CibleBord[]; camera: cam.Camera; vue: cam.Vue; aller(ou: Point): void }) {
+  const autres = useAutres(presence)
+  const cibles = useMemo<CibleBord[]>(
+    () => [...autres.flatMap((a): CibleBord[] => (a.curseur ? [{ id: `p${a.client}`, ou: a.curseur, genre: 'personne', nom: a.utilisateur.nom, couleur: a.utilisateur.couleur }] : [])), ...activite],
+    [autres, activite],
+  )
+  return <PointeursBord cibles={cibles} camera={camera} vue={vue} aller={aller} />
+}
+
 const sansEcoute = () => () => {}
 const rien = () => {}
 
@@ -408,8 +425,6 @@ function rendreFantome(e: Element, contexte: ContexteToile) {
   const Rendu = definition(e.contenu.type)!.Rendu
   return <Rendu element={e} choisie={false} enEdition={false} contexte={contexte} brouillon={rien} changer={rien} />
 }
-const aucun = (): Presence[] => AUCUN
-const AUCUN: Presence[] = []
 
 const memes = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** Les nœuds `data-id` qui contiennent ce nœud, du plus proche au plus lointain, dans la toile. */
@@ -523,10 +538,9 @@ export function Toile({ magasin: source, services = {}, cameraInitiale, surCamer
   const [menu, setMenu] = useState<{ x: number; y: number; ou: Point; surElement: boolean } | null>(null)
   const dessinOuvert = useDessinLibreOuvert()
   const presence = services.presence
-  const autres = useSyncExternalStore(
-    presence?.ecouter ?? sansEcoute,
-    presence ? presence.autres : aucun,
-  )
+  // Les autres sans leur curseur : la toile ne se refait pas quand un pointeur bouge. Les curseurs, et les pointeurs de
+  // bord qui les suivent hors de la vue, lisent la présence chacun de leur côté (`CurseursAutres`, `PointeursBordAutres`).
+  const autres = usePresents(presence)
   // Ce qu'un autre a choisi ou écrit en ce moment : ni vous ni le lasso n'y touchez.
   // Ce qui est coupé de ce tableau disparaît de l'écran, sans quitter le tableau.
   const coupeEnCours = useSyncExternalStore(abonnerCoupe, lireCoupe)
@@ -3739,17 +3753,15 @@ export function Toile({ magasin: source, services = {}, cameraInitiale, surCamer
   const versEcran = (r: Rect) => ({ min: cam.versEcran(camera, r.min), max: cam.versEcran(camera, r.max) })
   const lassoEcran = zoneLasso && versEcran(zoneLasso)
 
-  // Qui et quoi sort de la vue : le curseur des autres, et ce qu'ils viennent de toucher.
-  const ciblesBord = useMemo<CibleBord[]>(
-    () => [
-      ...autres.flatMap((a): CibleBord[] => (a.curseur ? [{ id: `p${a.client}`, ou: a.curseur, genre: 'personne', nom: a.utilisateur.nom, couleur: a.utilisateur.couleur }] : [])),
-      ...[...nonVus].flatMap(([id, v]): CibleBord[] => {
+  // Ce qui sort de la vue : ce que les autres viennent de toucher (leurs curseurs s'y ajoutent dans `PointeursBordAutres`).
+  const activiteBord = useMemo<CibleBord[]>(
+    () =>
+      [...nonVus].flatMap(([id, v]): CibleBord[] => {
         const r = rect(id)
         return r ? [{ id: `a${id}`, ou: centre(r), genre: 'activite', nom: v.nom }] : []
       }),
-    ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [autres, nonVus, tableau],
+    [nonVus, tableau],
   )
   const elementsChoisis = choisis()
   const barresCachees = enGeste && !barresGardees
@@ -3900,7 +3912,7 @@ export function Toile({ magasin: source, services = {}, cameraInitiale, surCamer
           }),
         )}
         <svg className="notak-calque-lignes notak-calque-poignees" aria-hidden />
-        {autres.map((a) => (a.curseur ? <CurseurAutre key={a.client} presence={a} echelle={camera.echelle} /> : null))}
+        <CurseursAutres presence={presence} echelle={camera.echelle} />
       </div>
       </div>
       {lassoEcran && (
@@ -4013,7 +4025,7 @@ export function Toile({ magasin: source, services = {}, cameraInitiale, surCamer
       {lectureSeule && !services.presentation && (
         <div className="notak-lecture">{t(aFiltrer(services.droits) && peutCommenter(services) ? 'toile.commentaireSeul' : 'toile.lectureSeule')}</div>
       )}
-      <PointeursBord cibles={ciblesBord} camera={camera} vue={vue} aller={(ou) => lancerAnimation(cam.centree(ou, camera.echelle, vue))} />
+      <PointeursBordAutres presence={presence} activite={activiteBord} camera={camera} vue={vue} aller={(ou) => lancerAnimation(cam.centree(ou, camera.echelle, vue))} />
       {/* Avant la pastille : elle se range au-dessus du bouton quand les deux paraissent (`toile.css`). */}
       <BoutonRecentrer visible={perdu && !services.presentation && !services.apercuModele} recentrer={recentrer} />
       <PastilleZoom echelle={camera.echelle} remettre={remettreA100} />

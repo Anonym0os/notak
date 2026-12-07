@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom'
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { type Camera, TAILLES_GRILLE, definirTailleGrille } from './coeur/camera'
+import { usePresents } from './presents'
 import { affichageMinicarteParDefaut, definirAffichageMinicarte } from './minicarteModele'
 import {
   type EspaceNavigable,
@@ -22,7 +23,7 @@ import { ChoixModele } from './elements/tableau/ChoixModele'
 import { poserModele } from './elements/tableau/poserModele'
 import { marquerVu } from './elements/tableau/activite'
 import { demanderRenommage } from './elements/tableau/renommage'
-import type { Presence, Services } from './elements/types'
+import type { Services } from './elements/types'
 import { EVENEMENT_CHERCHER, Toile } from './Toile'
 import { annoncer } from './avis'
 import { ecouterEnvois, envoisEnCours } from './elements/envois'
@@ -1031,14 +1032,13 @@ function EtatEnregistrement({ etat }: { etat: EtatEnvoi | undefined }) {
   )
 }
 
-const sansEcoute = () => () => {}
-const aucune: Presence[] = []
 
 /** Les personnes présentes sur ce tableau, une pastille chacune (initiale, couleur), sans doublon. */
 const PASTILLES_MAX = 5
 
 function Pastilles({ presence, adressePhoto }: { presence?: Services['presence']; adressePhoto?: Services['adressePhoto'] }) {
-  const autres = useSyncExternalStore(presence?.ecouter ?? sansEcoute, presence ? presence.autres : () => aucune)
+  // Les pastilles ne montrent que des noms : elles ne se refont pas quand un pointeur bouge.
+  const autres = usePresents(presence)
   const personnes = [...new Map(autres.map((a) => [a.utilisateur.id, a.utilisateur])).values()]
   // Au-delà de cinq, les suivants se comptent dans une dernière pastille, qui les nomme au survol.
   const vus = personnes.length > PASTILLES_MAX ? personnes.slice(0, PASTILLES_MAX - 1) : personnes
