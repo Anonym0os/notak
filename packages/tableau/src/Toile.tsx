@@ -76,7 +76,7 @@ import { Minicarte } from './Minicarte'
 import { PastilleAutre } from './PastilleAutre'
 import { PointActivite } from './PointActivite'
 import { PointeursBord } from './PointeursBord'
-import { useAutres, usePresents } from './presents'
+import { ECRITS_A_PLUSIEURS, prisParAutres, useAutres, usePresents } from './presents'
 import type { CibleBord } from './coeur/pointeurs'
 import { lignesDeTrace } from './trace'
 import { personneAJour } from './personne'
@@ -247,9 +247,6 @@ export function surLaToile(cible: globalThis.Element, racine: globalThis.Element
   if (cible.closest('.notak-toile') !== racine) return false
   return cible === racine || (!!cible.closest('.notak-glisse') && !cible.closest(MANIABLE))
 }
-
-/** Les types qui s'ouvrent en grand, et dont le plein écran a donc une adresse. */
-const SANS_CROIX: ReadonlySet<string> = new Set(['croquis', 'document', 'arbre'])
 
 const PLEIN_ECRAN: ReadonlySet<string> = new Set(['image', 'fichier', 'document', 'croquis', 'arbre'])
 
@@ -548,8 +545,8 @@ export function Toile({ magasin: source, services = {}, cameraInitiale, surCamer
   // L'arrière-plan du tableau, et son aperçu en direct pendant qu'on choisit une couleur libre.
   const [apercuFond, setApercuFond] = useState<Fond | null>(null)
   const fondVoulu: Fond | undefined = apercuFond ?? toutLeTableau.fond
-  const prisParUnAutre = useMemo(() => new Set(autres.flatMap((a) => [...a.selection, ...(a.edition ? [a.edition] : [])])), [autres])
   const tableau = useSyncExternalStore(magasin.ecouter, magasin.lire)
+  const prisParUnAutre = useMemo(() => prisParAutres(autres, tableau.elements), [autres, tableau.elements])
   const [camera, setCamera] = useState<cam.Camera>(cameraInitiale ?? cam.CAMERA_DEPART)
   const [vue, setVue] = useState<cam.Vue>({ largeur: 1, hauteur: 1 })
   const [selection, setSelection] = useState<ReadonlySet<Id>>(new Set())
@@ -787,11 +784,11 @@ export function Toile({ magasin: source, services = {}, cameraInitiale, surCamer
     presence?.signaler({ edition: el ? (ecrivain(el, etat.current.tableau)?.id ?? edition) : edition })
   }, [presence, edition])
   useEffect(() => () => presence?.signaler({ curseur: null, selection: [], edition: null }), [presence])
-  // Quelqu'un nous demande de lâcher ce qu'il voulait : retiré de la sélection (et de l'écriture), sauf croquis et document.
+  // Quelqu'un nous demande de lâcher ce qu'il voulait : retiré de la sélection (et de l'écriture), sauf ce qu'on écrit à plusieurs.
   useEffect(
     () =>
       presence?.surDeselection?.((ids) => {
-        const lachables = new Set(ids.filter((id) => !SANS_CROIX.has(etat.current.magasin.lire().elements.find((x) => x.id === id)?.contenu.type ?? '')))
+        const lachables = new Set(ids.filter((id) => !ECRITS_A_PLUSIEURS.has(etat.current.magasin.lire().elements.find((x) => x.id === id)?.contenu.type ?? '')))
         if (lachables.size === 0) return
         if (etat.current.edition && lachables.has(etat.current.edition)) finirEdition()
         setSelection((s) => (ids.some((id) => s.has(id) && lachables.has(id)) ? new Set([...s].filter((id) => !lachables.has(id))) : s))

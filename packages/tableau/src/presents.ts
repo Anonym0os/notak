@@ -1,5 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { memesPresences } from './coeur/espaceDistant'
+import type { Element, Id } from './coeur/tableau'
 import type { Presence, ServicePresence } from './elements/types'
 
 const AUCUN: Presence[] = []
@@ -35,4 +36,21 @@ export function usePresents(presence: ServicePresence | undefined): Presence[] {
 export function useAutres(presence: ServicePresence | undefined): Presence[] {
   const ecouter = useCallback((f: () => void) => (presence ? presence.ecouter(f) : sansEcoute()), [presence])
   return useSyncExternalStore(ecouter, presence ? presence.autres : () => AUCUN)
+}
+
+/**
+ * Les types qu'on écrit à plusieurs : carte mentale, document, croquis. Chacun y écrit en même temps que les autres ;
+ * l'autre n'en est pas délogé (pas de croix sur sa pastille), et sa présence n'en interdit rien.
+ */
+export const ECRITS_A_PLUSIEURS: ReadonlySet<string> = new Set(['arbre', 'document', 'croquis'])
+
+/**
+ * Ce qu'un autre a choisi ou écrit en ce moment, et qu'on ne peut donc ni choisir, ni déplacer, ni ouvrir. Un élément
+ * écrit à plusieurs n'en est jamais : on le prend en même temps que lui, et sa pastille reste dessus.
+ */
+export function prisParAutres(autres: readonly Presence[], elements: readonly Element[]): ReadonlySet<Id> {
+  const pris = new Set<Id>(autres.flatMap((a) => [...a.selection, ...(a.edition ? [a.edition] : [])]))
+  if (pris.size === 0) return pris
+  for (const el of elements) if (pris.has(el.id) && ECRITS_A_PLUSIEURS.has(el.contenu.type)) pris.delete(el.id)
+  return pris
 }

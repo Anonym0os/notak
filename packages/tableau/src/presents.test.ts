@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Presence, ServicePresence } from './elements/types'
-import { lecteurPresents } from './presents'
+import type { Element } from './coeur/tableau'
+import { lecteurPresents, prisParAutres } from './presents'
 
 /** Une présence dont on pose la liste des autres à la main. */
 function fausse() {
@@ -35,5 +36,19 @@ describe('les présents sans leur curseur', () => {
     const lire = lecteurPresents(undefined)
     expect(lire()).toEqual([])
     expect(lire()).toBe(lire())
+  })
+})
+
+describe('ce que la présence d\'un autre interdit', () => {
+  const el = (id: string, type: string) => ({ id, contenu: { type } }) as unknown as Element
+  const elements = [el('note', 'note'), el('carte', 'arbre'), el('doc', 'document'), el('dessin', 'croquis'), el('lien', 'lien')]
+
+  it('une note choisie ou écrite par un autre reste à lui ; une carte mentale, un document ou un croquis se prennent à plusieurs', () => {
+    const pris = prisParAutres([{ ...geoffrey(null, ['note', 'carte', 'doc', 'dessin']), edition: 'lien' }], elements)
+    expect([...pris].sort()).toEqual(['lien', 'note'])
+  })
+
+  it('personne d\'autre, rien d\'interdit', () => {
+    expect(prisParAutres([], elements).size).toBe(0)
   })
 })

@@ -3,16 +3,15 @@ import { Icone } from './icones'
 import { t } from './langue'
 import { PastillePersonne } from './pastille'
 import type { Presence } from './elements/types'
+import { ECRITS_A_PLUSIEURS } from './presents'
 
-/** Les types dont l'autre ne se laisse pas déloger : on y écrit ou on y dessine, la croix n'y est pas. */
-const SANS_CROIX: ReadonlySet<string> = new Set(['croquis', 'document'])
 
 /** Le prénom : le premier mot du nom. */
 const prenomDe = (nom: string) => nom.trim().split(/\s+/)[0] ?? nom
 
 /**
  * La pastille d'un élément choisi par une autre personne, posée dans sa carte au coin haut droit : son avatar, son
- * prénom et, sauf pour un croquis ou un document, la croix qui lui fait lâcher l'élément.
+ * prénom et, sauf sur ce qu'on écrit à plusieurs (carte mentale, document, croquis), la croix qui lui fait lâcher l'élément.
  */
 export function PastilleAutre({
   noeud,
@@ -33,7 +32,7 @@ export function PastilleAutre({
     <span className="notak-pastille-autre" role="status">
       <PastillePersonne nom={nom} couleur="rgb(255 255 255 / 0.28)" adresse={photo ? adressePhoto?.(photo) : undefined} taille={24} titre={nom} />
       <span className="notak-pastille-autre-nom">{prenomDe(nom)}</span>
-      {lacher && !SANS_CROIX.has(type) && (
+      {lacher && !ECRITS_A_PLUSIEURS.has(type) && (
         <button
           type="button"
           className="notak-pastille-autre-croix"
