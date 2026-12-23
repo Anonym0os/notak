@@ -196,7 +196,7 @@
 /* La barre du haut : les îlots du tableau et de la carte (ilots.css). Le retour et le fil à gauche ; l'historique, le
    partage, puis les options, l'export et le compte à droite. */
 .notak-document-entete {
-  /* La page défile dessous (le corps lui laisse 68 px en haut). */
+  /* La page défile dessous (elle lui laisse 68 px en haut). */
   position: absolute;
   top: 0;
   right: 0;
@@ -312,8 +312,8 @@
   flex: 1;
   min-height: 0;
   box-sizing: border-box;
-  /* La place de la barre du haut, posée par-dessus : la page commence dessous et y passe en défilant. */
-  padding-top: 68px;
+  /* Aucun remplissage ici : les calques des blocs se mesurent depuis le haut de cette zone et se placent dans `.notak-page`.
+     Les deux doivent commencer au même point, sinon le halo, le rectangle et la poignée se décalent du texte. */
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-user-select: text;
@@ -322,6 +322,8 @@
 
 .notak-page {
   position: relative;
+  /* La place de la barre du haut, posée par-dessus : le texte commence dessous et y passe en défilant. */
+  padding-top: 68px;
   display: grid;
   grid-template-columns: minmax(96px, 1fr) minmax(auto, 720px) minmax(96px, 1fr);
   /* Les colonnes du texte s'empilent sur une page étroite (voir `blocs/blocs.css`). */

@@ -6,9 +6,11 @@ import { decouperAdresses } from '../elements/note/conversion'
 import { proposerCollerComme } from './apercu'
 import { CLE_APERCU } from './collerComme'
 import { MIME_NOTAK } from './copie'
-import { CONTENEURS, RETRAIT_MAX } from './ids'
+import { racines, retirer } from './gestes'
+import { CONTENEURS, RETRAIT_MAX, nouvelIdBloc } from './ids'
 import { aDuMarkdownEnLigne, blocsDepuisMarkdown, enLigne } from './collageMarkdown'
 import { blocsDe } from './modele'
+import { CLE_CHOIX, blocsChoisis, choisir, parcours } from './selection'
 
 /**
  * Le collage (docs/NOTION.md § 4, relevé 1 § 10), dans l'ordre où Notion décide :
@@ -21,7 +23,8 @@ import { blocsDe } from './modele'
  * 6. du texte brut sur plusieurs lignes se lit comme du Markdown et devient des blocs ;
  * 7. une adresse seule : un lien sur le passage choisi, ou un lien à son propre texte, suivi — à un curseur — du menu
  *    « coller comme » (« Lien » ou « Aperçu », voir `collerComme.ts`) ; sinon le Markdown en ligne.
- * Le reste (un texte simple, un HTML qui n'est qu'un paragraphe) passe par le collage de ProseMirror. La mention et
+ * Sur des blocs choisis, ce qu'on colle prend leur place, quel qu'en soit le format, et devient la sélection
+ * (`remplacerChoix`). Le reste (un texte simple, un HTML qui n'est qu'un paragraphe) passe par le collage de ProseMirror. La mention et
  * l'intégration du menu « coller comme » restent à faire.
  */
 
@@ -115,18 +118,31 @@ function nettoyer(n: NoeudPM): NoeudPM {
   return n.copy(Fragment.from(enfants))
 }
 
-/**
- * Le HTML en blocs à plat du schéma. `null` s'il n'en sort qu'un paragraphe : c'est du texte en ligne, que
- * ProseMirror colle déjà bien.
- */
-export function blocsDepuisHtml(html: string, schema: Schema): NoeudPM[] | null {
+/** Le HTML est-il un passage pris dans un seul bloc de l'éditeur ? Il se colle en ligne, même sorti d'un titre ou d'une puce. */
+const passageEnLigne = (html: string): boolean => {
+  const m = /data-pm-slice="?(\d+) (\d+)/.exec(html)
+  return !!m && Number(m[1]) > 0 && Number(m[2]) > 0
+}
+
+/** Le HTML en blocs à plat du schéma. */
+function lireHtml(html: string, schema: Schema): NoeudPM[] {
   const page = new window.DOMParser().parseFromString(html, 'text/html')
   page.querySelectorAll('meta, style, script, link, title').forEach((e) => e.remove())
   aplatirHtml(page.body)
   const doc = AnalyseurPM.fromSchema(schema).parse(page.body)
   const blocs: NoeudPM[] = []
   doc.forEach((n) => blocs.push(nettoyer(n)))
+  return blocs
+}
+
+/**
+ * Le HTML en blocs à plat du schéma. `null` s'il n'en sort qu'un paragraphe, ou un passage pris dans un seul bloc : c'est
+ * du texte en ligne, que ProseMirror colle déjà bien.
+ */
+export function blocsDepuisHtml(html: string, schema: Schema): NoeudPM[] | null {
+  const blocs = lireHtml(html, schema)
   if (blocs.length === 0) return null
+  if (blocs.length === 1 && blocs[0]!.isTextblock && passageEnLigne(html)) return null
   if (blocs.length === 1 && blocs[0]!.type.name === 'paragraph' && !blocs[0]!.attrs.retrait) return null
   return blocs
 }
@@ -147,20 +163,33 @@ export function sansIds(f: Fragment): Fragment {
   return Fragment.from(enfants)
 }
 
+/** Les blocs qu'un conteneur accepte : une rangée ne tient pas dans une colonne, ses blocs s'y posent l'un sous l'autre. */
+function pourConteneur(blocs: readonly NoeudPM[], conteneur: NoeudPM): NoeudPM[] {
+  if (conteneur.type.name !== 'colonne') return [...blocs]
+  return blocs.flatMap((b) => {
+    if (b.type.name !== 'colonnes') return [b]
+    const dedans: NoeudPM[] = []
+    b.forEach((colonne) => colonne.forEach((n) => dedans.push(n)))
+    return dedans
+  })
+}
+
 /**
- * Pose des blocs sous le bloc du curseur (et ses enfants), ou à la place d'un texte vide ; le curseur va à la fin du
- * dernier. Rend faux hors de la page ou d'une colonne (une cellule de tableau).
+ * Pose des blocs sous le bloc du curseur (et ses enfants), ou à la place d'un texte vide ou d'un bloc dont tout le texte
+ * était choisi ; le curseur va à la fin du dernier. Rend faux hors de la page ou d'une colonne (une cellule de tableau).
  */
 export function insererBlocs(view: EditorView, blocs: readonly NoeudPM[]): boolean {
   if (blocs.length === 0) return false
   const tr = view.state.tr
-  if (!tr.selection.empty) tr.deleteSelection()
+  const remplace = !tr.selection.empty
+  if (remplace) tr.deleteSelection()
   const { $from } = tr.selection
   if (!$from.parent.isTextblock || $from.depth < 1 || !CONTENEURS.has($from.node($from.depth - 1).type.name)) return false
   const debut = $from.before()
   const bloc = $from.parent
-  const neufs = rebaser(blocs, Number(bloc.attrs.retrait) || 0)
-  const vide = bloc.type.name === 'paragraph' && bloc.content.size === 0
+  const neufs = rebaser(pourConteneur(blocs, $from.node($from.depth - 1)), Number(bloc.attrs.retrait) || 0)
+  // Un titre ou une puce dont on remplace tout le texte ne reste pas vide au-dessus de ce qu'on colle.
+  const vide = bloc.content.size === 0 && (remplace || bloc.type.name === 'paragraph')
   let ou = debut
   if (vide) tr.replaceWith(debut, debut + bloc.nodeSize, neufs)
   else {
@@ -185,6 +214,106 @@ function collerSlice(view: EditorView, slice: Slice): boolean {
   return true
 }
 
+/** Le code venu d'un éditeur de code, sur plusieurs lignes, en bloc de code avec son langage. */
+function blocDeCode(schema: Schema, vscode: string, lignes: string): NoeudPM | null {
+  let langage: string | null = null
+  try {
+    const mode = (JSON.parse(vscode) as { mode?: string }).mode
+    langage = mode && mode !== 'plaintext' ? mode : null
+  } catch {
+    // Sans langage lisible, un code sans langage.
+  }
+  return depuisJson(schema, { type: 'codeBlock', attrs: { language: langage }, content: [{ type: 'text', text: lignes }] })
+}
+
+/** Ce qu'on colle sur des blocs choisis : des blocs entiers, ou une ligne de texte qui prend la forme du bloc remplacé. */
+type Colle = { blocs: NoeudPM[] } | { ligne: NoeudPM[] }
+
+/** Lit le presse-papiers dans le même ordre que `coller`, pour prendre la place de blocs choisis ; `null` : rien à coller. */
+function lirePresse(schema: Schema, d: Presse, texte: string, brut: boolean): Colle | null {
+  const lignes = texte.replace(/\s+$/, '')
+  if (brut) {
+    const suite = lignes.split(/\n+/).filter(Boolean)
+    if (suite.length === 0) return null
+    if (suite.length === 1) return { ligne: [schema.text(suite[0]!)] }
+    return { blocs: suite.map((l) => schema.nodes.paragraph!.create(null, schema.text(l))) }
+  }
+  if (d.notak) {
+    try {
+      const blocs: NoeudPM[] = []
+      sansIds(Slice.fromJSON(schema, JSON.parse(d.notak)).content).forEach((n) => blocs.push(n))
+      if (blocs.length && blocs.every((n) => n.isBlock)) return { blocs }
+    } catch {
+      // Un presse-papiers d'une autre version : on retombe sur le reste.
+    }
+  }
+  if (d.vscode && lignes.includes('\n')) {
+    const code = blocDeCode(schema, d.vscode, lignes)
+    if (code) return { blocs: [code] }
+  }
+  if (d.html && (htmlRiche(d.html) || !lignes.trim())) {
+    const blocs = lireHtml(d.html, schema).filter((n) => !n.isTextblock || n.content.size > 0)
+    const seul = blocs.length === 1 ? blocs[0]! : null
+    if (seul?.isTextblock && (passageEnLigne(d.html) || seul.type.name === 'paragraph')) {
+      const ligne: NoeudPM[] = []
+      seul.content.forEach((n) => ligne.push(n))
+      return { ligne }
+    }
+    if (blocs.length) return { blocs: blocs.map((b) => sansIds(Fragment.from(b)).firstChild!) }
+  }
+  if (!lignes.trim()) return null
+  if (lignes.includes('\n')) {
+    const noeuds = blocsDepuisMarkdown(lignes).map((b) => depuisJson(schema, b))
+    return noeuds.length && noeuds.every(Boolean) ? { blocs: noeuds as NoeudPM[] } : null
+  }
+  const lien = schema.marks.link
+  const adresse = lien && adresseSeule(lignes.trim())
+  if (lien && adresse) return { ligne: [schema.text(lignes.trim(), [lien.create({ href: adresse })])] }
+  const noeuds = enLigne(lignes).map((n) => depuisJson(schema, n))
+  return noeuds.length && noeuds.every(Boolean) ? { ligne: noeuds as NoeudPM[] } : null
+}
+
+/** Le bloc remplacé, avec la ligne collée pour texte : il garde son type, sa couleur et son id. Une image devient un paragraphe. */
+function avecLigne(schema: Schema, bloc: NoeudPM, ligne: readonly NoeudPM[]): NoeudPM {
+  if (!bloc.isTextblock) return schema.nodes.paragraph!.create({ id: bloc.attrs.id, retrait: Number(bloc.attrs.retrait) || 0 }, ligne)
+  if (bloc.type.name !== 'codeBlock') return bloc.type.create(bloc.attrs, ligne, bloc.marks)
+  const brut = ligne.map((n) => n.text ?? '').join('')
+  return bloc.type.create(bloc.attrs, brut ? schema.text(brut) : null, bloc.marks)
+}
+
+/** Les mêmes blocs avec des ids neufs, jusque dans les colonnes : ils se choisissent dès qu'ils sont posés. */
+function avecIds(n: NoeudPM): NoeudPM {
+  if (!('id' in n.attrs)) return n
+  const attrs = { ...n.attrs, id: nouvelIdBloc() }
+  if (n.type.name !== 'colonnes' && n.type.name !== 'colonne') return n.type.create(attrs, n.content, n.marks)
+  const enfants: NoeudPM[] = []
+  n.forEach((c) => enfants.push(avecIds(c)))
+  return n.type.create(attrs, enfants, n.marks)
+}
+
+/**
+ * Colle sur des blocs choisis (NOTION.md § 7) : ce qu'on colle prend la place du premier, à son retrait, les autres s'en
+ * vont avec leurs enfants, et ce qu'on vient de coller devient la sélection. Seuls les blocs choisis partent : ceux qui
+ * séparent deux blocs choisis restent. Un presse-papiers sans rien à coller laisse les blocs en place.
+ */
+function remplacerChoix(view: EditorView, d: Presse, texte: string, brut: boolean): boolean {
+  const { state } = view
+  const [premier, ...autres] = racines(state.doc, blocsChoisis(state))
+  if (!premier) return false
+  const colle = lirePresse(state.schema, d, texte, brut)
+  if (!colle) return true
+  const conteneur = state.doc.resolve(premier.pos).parent
+  const neufs = 'ligne' in colle ? [avecLigne(state.schema, premier.noeud, colle.ligne)] : rebaser(pourConteneur(colle.blocs, conteneur), Number(premier.noeud.attrs.retrait) || 0).map(avecIds)
+  const tr = state.tr
+  retirer(tr, state.doc, autres)
+  tr.replaceWith(premier.pos, premier.fin, neufs)
+  const fin = premier.pos + neufs.reduce((s, n) => s + n.nodeSize, 0)
+  const poses = parcours(tr.doc).filter((b) => b.pos >= premier.pos && b.pos < fin)
+  choisir(state, poses.length ? { ancre: poses[0]!.id!, tete: poses[poses.length - 1]!.id! } : null, tr)
+  view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
+  return true
+}
+
 /** L'adresse que le texte est tout entier, avec le texte tel que collé ; `null` sinon. */
 function adresseSeule(texte: string): string | null {
   const m = decouperAdresses(texte)
@@ -196,6 +325,7 @@ export function coller(view: EditorView, d: Presse, brut: boolean): boolean {
   const { state } = view
   const { schema } = state
   const texte = d.texte.replace(/\r\n?/g, '\n')
+  if (CLE_CHOIX.getState(state)) return remplacerChoix(view, d, texte, brut)
   if (state.selection.$from.parent.type.name === 'codeBlock') {
     if (!texte) return false
     view.dispatch(state.tr.insertText(texte).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'))
@@ -211,14 +341,7 @@ export function coller(view: EditorView, d: Presse, brut: boolean): boolean {
   }
   const lignes = texte.replace(/\s+$/, '')
   if (d.vscode && lignes.includes('\n')) {
-    let langage: string | null = null
-    try {
-      const mode = (JSON.parse(d.vscode) as { mode?: string }).mode
-      langage = mode && mode !== 'plaintext' ? mode : null
-    } catch {
-      // Sans langage lisible, un code sans langage.
-    }
-    const code = depuisJson(schema, { type: 'codeBlock', attrs: { language: langage }, content: [{ type: 'text', text: lignes }] })
+    const code = blocDeCode(schema, d.vscode, lignes)
     return !!code && insererBlocs(view, [code])
   }
   if (d.html && htmlRiche(d.html)) {

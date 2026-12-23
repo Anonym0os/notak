@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { type Ligne, bordGauche, defilementAuto, estGlisse, hautPoignee, ligneSelonY, rayonHalo, retraitsHalo, sortiDuTexte, survolDe, vitesseDefilement } from './glisser'
 
@@ -97,5 +98,18 @@ describe('NOTION.md § 7 : glisser une sélection de texte au-delà du bloc', ()
     expect(ligneSelonY(lignes, 60)?.id).toBe('B')
     expect(ligneSelonY(lignes, -50)?.id).toBe('A')
     expect(ligneSelonY(lignes, 500)?.id).toBe('C')
+  })
+})
+
+describe('le repère des calques', () => {
+  // Le halo, le rectangle et la poignée se mesurent depuis la zone qui défile et se placent dans la page : tout ce qui
+  // sépare les deux boîtes les décale du texte d'autant (68 px, du temps où la zone portait la place de la barre du haut).
+  it('rien ne sépare le haut de la page de celui de la zone qui défile', () => {
+    const css = readFileSync(new URL('../elements/document/document.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const regles = (selecteur: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.split(',').some((x) => x.trim() === selecteur)).map((m) => m[2]!).join('\n')
+    expect(regles('.notak-document-corps')).toMatch(/position: relative/)
+    expect(regles('.notak-document-corps')).not.toMatch(/^\s*(padding|border)/m)
+    expect(regles('.notak-page')).toMatch(/position: relative/)
+    expect(regles('.notak-page')).not.toMatch(/^\s*(margin|border)/m)
   })
 })

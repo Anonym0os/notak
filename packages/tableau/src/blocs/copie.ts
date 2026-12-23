@@ -3,6 +3,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { Extension } from '@tiptap/react'
 import type { NoeudTexte } from '../coeur/tableau'
+import { documentEnTexte } from '../elements/document/export'
 import { racines, sousArbre, supprimer } from './gestes'
 import { structurer } from './rang'
 import { CLE_CHOIX, idsDuChoix } from './selection'
@@ -15,7 +16,8 @@ import { CLE_CHOIX, idsDuChoix } from './selection'
  *   Docs, Word) ;
  * - un type à nous, `application/x-notak-blocs` : les blocs tels quels, avec leur type, leur retrait, leurs cases, leurs
  *   couleurs ; `collage.ts` les recolle à l'identique, avec des ids neufs.
- * Un seul bloc, un tableau, des colonnes ou une image : la copie de ProseMirror, qui les connaît.
+ * Un passage d'un seul bloc, ou qui traverse un tableau, des colonnes ou une image : la copie de ProseMirror, qui les
+ * connaît. Des blocs choisis se copient toujours entiers, image et tableau compris, avec leur largeur.
  */
 
 /** Le type du presse-papiers où Notak range ses blocs. */
@@ -194,21 +196,25 @@ export const versHtml = (blocs: readonly NoeudTexte[]): string => htmlDe(arbre(b
 /** Ce que la sélection pose dans le presse-papiers, ou `null` quand la copie reste à ProseMirror. */
 export function copiable(view: EditorView): { texte: string; html: string; notak: string; slice: Slice } | null {
   const { state } = view
-  if (state.selection.empty) return null
   const choix = CLE_CHOIX.getState(state)
+  // Une image choisie n'a pas de texte à couvrir : la sélection de l'éditeur ne dit rien de ce qui est choisi.
+  if (!choix && state.selection.empty) return null
   // Des blocs choisis : les blocs entiers, avec leurs enfants. Sinon, ce que la sélection de texte recouvre.
   const slice = choix
     ? new Slice(Fragment.from(racines(state.doc, idsDuChoix(state.doc, choix)).flatMap((r) => sousArbre(state.doc, r, Number(r.noeud.attrs.retrait) || 0, false))), 0, 0)
     : state.selection.content()
-  if (!choix && slice.content.childCount < 2) return null
+  if (slice.content.childCount < (choix ? 1 : 2)) return null
   let ecarte = false
   slice.content.descendants((n: NoeudPM) => {
     if (A_PART.has(n.type.name)) ecarte = true
     return !ecarte
   })
-  if (ecarte) return null
+  if (ecarte && !choix) return null
   const blocs = (slice.content.toJSON() as NoeudTexte[]) ?? []
-  return { texte: versMarkdown(blocs), html: versHtml(blocs), notak: JSON.stringify(slice.toJSON()), slice }
+  const notak = JSON.stringify(slice.toJSON())
+  // Une image, un tableau ou des colonnes : le HTML de ProseMirror et le texte de l'export, qui savent les écrire.
+  if (ecarte) return { texte: documentEnTexte('', { type: 'doc', content: blocs }, 'md').trimEnd(), html: view.serializeForClipboard(slice).dom.innerHTML, notak, slice }
+  return { texte: versMarkdown(blocs), html: versHtml(blocs), notak, slice }
 }
 
 export const CopieBlocs = Extension.create({
@@ -232,10 +238,17 @@ export const CopieBlocs = Extension.create({
       }
       return true
     }
+    // WebKit n'offre ⌘C et ⌘X que si du texte est sélectionné : une image choisie n'en a pas. Retenir l'événement qui les
+    // précède lui dit que la page sait quoi copier.
+    const permettre = (view: EditorView, e: Event) => {
+      if (!CLE_CHOIX.getState(view.state)) return false
+      e.preventDefault()
+      return true
+    }
     return [
       new Plugin({
         key: new PluginKey('copieBlocs'),
-        props: { handleDOMEvents: { copy: poser, cut: poser } },
+        props: { handleDOMEvents: { copy: poser, cut: poser, beforecopy: permettre, beforecut: permettre } },
       }),
     ]
   },

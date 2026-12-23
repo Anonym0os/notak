@@ -115,6 +115,9 @@ function Halos({ editeur, zone }: { editeur: Editor; zone: RefObject<HTMLElement
     window.addEventListener('resize', calculer)
     const observateur = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(calculer)
     observateur?.observe(editeur.view.dom)
+    // La page aussi : une couverture, une icône ou un titre sur deux lignes descendent le texte sans changer sa taille.
+    const page = editeur.view.dom.closest('[data-marge-ancre]')
+    if (page) observateur?.observe(page)
     return () => {
       editeur.off('transaction', calculer)
       window.removeEventListener('resize', calculer)
@@ -132,6 +135,8 @@ function Halos({ editeur, zone }: { editeur: Editor; zone: RefObject<HTMLElement
 
 export function Poignee({ editeur, zone, ouvrirMenu, ouvrirAjout }: Props) {
   const [survol, setSurvol] = useState<Survol | null>(null)
+  const visible = useRef(false)
+  visible.current = !!survol
   // Le menu ouvert par ⋮⋮ : la poignée reste là, teintée, tant qu'il est ouvert (NOTION.md § 6).
   const [menuOuvert, setMenuOuvert] = useState(false)
   useEffect(() => {
@@ -208,13 +213,22 @@ export function Poignee({ editeur, zone, ouvrirMenu, ouvrirAjout }: Props) {
       if (document.querySelector('.notak-menu-blocs')) return
       setSurvol(null)
     }
-    const taper = () => setSurvol(null)
+    const taper = () => {
+      visible.current = false
+      setSurvol(null)
+    }
+    // Un collage, une coupe ou une annulation déplace les blocs sous une souris immobile : la poignée visible retrouve le sien.
+    const changer = ({ transaction }: { transaction: { docChanged: boolean } }) => {
+      if (transaction.docChanged && visible.current) planifier()
+    }
+    editeur.on('transaction', changer)
     z.addEventListener('pointermove', bouger)
     z.addEventListener('pointerleave', sortir)
     z.addEventListener('scroll', planifier, { passive: true })
     editeur.view.dom.addEventListener('keydown', taper)
     return () => {
       if (minuteur !== undefined) clearTimeout(minuteur)
+      editeur.off('transaction', changer)
       z.removeEventListener('pointermove', bouger)
       z.removeEventListener('pointerleave', sortir)
       z.removeEventListener('scroll', planifier)

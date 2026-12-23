@@ -53,6 +53,9 @@ export function Largeurs({ editeur, zone }: { editeur: Editor; zone: RefObject<H
     window.addEventListener('resize', relire)
     const observateur = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(relire)
     observateur?.observe(editeur.view.dom)
+    // La page aussi : ce qui est au-dessus du texte le descend sans changer sa taille.
+    const page = editeur.view.dom.closest('[data-marge-ancre]')
+    if (page) observateur?.observe(page)
     return () => {
       editeur.off('transaction', relire)
       window.removeEventListener('resize', relire)

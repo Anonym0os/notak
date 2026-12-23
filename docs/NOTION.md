@@ -264,6 +264,11 @@ Les guillemets droits deviennent typographiques : “ ” et ‘ ’, quelle que
   | Taper une lettre | Rien ne se passe (aucun texte ne s'écrase par mégarde) |
   | Échap, ou un clic dans le texte | Désélectionner |
 
+- **Coller sur des blocs choisis.** Ce qu'on colle prend la place du premier, à son retrait ; les autres s'en vont avec
+  leurs enfants, et les blocs collés deviennent la sélection. Un bloc qui sépare deux blocs choisis reste. Une seule
+  ligne de texte prend la forme du bloc remplacé (un titre reste un titre). Une image ou un tableau choisi se copie, se
+  coupe et se recolle avec sa largeur. (Notion insère après le dernier bloc choisi ; Notak remplace.)
+
 ## 8. Glisser-déposer et colonnes
 
 - **Repère de dépôt.** Pendant qu'on tire un bloc par sa poignée, un trait bleu montre où il tombera.
