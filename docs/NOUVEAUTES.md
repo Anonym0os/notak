@@ -96,5 +96,5 @@ fil des changements ; `bun run nouvelle-version x.y.z` en fait la section de la 
   « Plus tôt » déplie les parties précédentes de la conversation, chacune résumée.
 - **Le lien d'une toile ou d'un dossier s'ouvre dans l'app**, sur Mac, iPhone et iPad, quand on le touche dans Messages, Mail
   ou ailleurs (serveur notak.silak.fr). Pour un autre serveur, la page propose « Ouvrir dans l'application ».
-- **Le lien d'une toile qui ne vous est pas partagée le dit**, et à qui demander l'accès, au lieu d'annoncer un « Accès
-  retiré ».
+- **Le lien d'une toile ou d'un dossier qui ne vous est pas partagé le dit**, et à qui demander l'accès, au lieu
+  d'annoncer un « Accès retiré » ou un dossier vide.

@@ -685,8 +685,6 @@ function BibliothequeBureau({
   const genresIci = TYPES.filter((g) => parGenre[g] > 0)
   // Les récents, par jour ; ailleurs, une seule suite, dans l'ordre de la bibliothèque (ou, cherchant, du plus récent).
   const sections: Section[] = enRecents ? sectionsParDate(visibles) : [{ cle: cherche ? 'resultats' : 'ici', titre: '', entrees: visibles }]
-  // Au téléphone, on crée par le « + » du haut : pas de tuile qui crée.
-  const neuf = cherche || telephone ? undefined : neufDe(vue)
 
   // La recherche dans le contenu, décalée : les titres répondent à chaque lettre, le contenu un instant après.
   const chercheur = useRef(chercherContenu)
@@ -714,13 +712,25 @@ function BibliothequeBureau({
   const ordre = useMemo(() => sections.flatMap((s) => s.entrees.map(cleDe)), [sections])
   // Ce qu'on voit d'abord : une toile qu'un raccourci montre ici s'y choisit avec sa marque (`raccourci`), qui la fige.
   const parCle = useMemo(() => new Map([...(toutes ?? []), ...visibles].map((e) => [cleDe(e), e])), [toutes, visibles])
+  /**
+   * Le dossier que demande l'adresse n'est pas dans la liste du serveur : il n'est pas partagé avec ce compte (le serveur
+   * ne dit rien de plus). On le dit, au lieu de le montrer vide, et rien ne s'y crée. Un dossier qu'on a vu ici puis jeté
+   * n'en est pas un, et l'app sur ses seules toiles n'a pas de partage.
+   */
+  const dossiersVus = useRef(new Set<string>())
+  if (dossier && parCle.has(`${dossier}/`)) dossiersVus.current.add(dossier)
+  const pasPartage = partages && !!toutes && !!racine && !!dossier && dossier !== racine && !parCle.has(`${dossier}/`) && !dossiersVus.current.has(dossier)
+  /** Où va ce qu'on crée ou importe sans dire où : le dossier qu'on parcourt, sinon la racine (nul). */
+  const dossierOuRanger = pasPartage ? null : dossier
+  // Au téléphone, on crée par le « + » du haut : pas de tuile qui crée.
+  const neuf = cherche || telephone || pasPartage ? undefined : neufDe(vue)
   const entreesDes = (cles: Iterable<string>) => [...cles].flatMap((c) => parCle.get(c) ?? [])
   const choisies = ordre.filter((c) => sel.choisies.has(c))
   const cleOrdre = ordre.join('|')
   useEffect(() => setSel((s) => garder(s, cleOrdre ? cleOrdre.split('|') : [])), [cleOrdre])
 
   const outils: Outils | null = espace ? { espace, rangerToile, definirFavori } : null
-  const titreToile = (id: string) => (id === racine ? nomRacine : parCle.get(`${id}/`)?.titre || t('commun.sansTitre'))
+  const titreToile = (id: string) => (id === racine ? nomRacine : pasPartage && id === dossier ? t('biblio.dossier.titre') : parCle.get(`${id}/`)?.titre || t('commun.sansTitre'))
   /** Combien chaque toile porte directement (ce que montre son dossier ouvert) : sous la tuile d'un dossier. */
   const nombreDans = useMemo(() => {
     const n = new Map<string, number>()
@@ -747,7 +757,8 @@ function BibliothequeBureau({
    */
   const enDossier = (id: string | null | undefined): boolean => {
     if (!id) return false
-    if (id === racine) return true
+    // Un dossier qui n'est pas partagé n'a pas de toile à ouvrir non plus.
+    if (id === racine || (pasPartage && id === dossier)) return true
     const e = parCle.get(`${id}/`)
     return !!e && estDossier(e)
   }
@@ -865,7 +876,7 @@ function BibliothequeBureau({
     try {
       // Sans toile dite, ce qu'on crée va dans le dossier qu'on parcourt, sinon à la racine : des récents, d'une
       // recherche ou des favoris, on ne range nulle part ailleurs.
-      const ou = dans ?? dossier ?? undefined
+      const ou = dans ?? dossierOuRanger ?? undefined
       const neuve = await creer(genre, ou)
       // « Créer la toile « … » », quand la recherche n'a rien trouvé : elle porte ce qu'on cherchait.
       if (titre && neuve.element === null && espace) espace.renommer(neuve.tableau, titre)
@@ -1090,7 +1101,7 @@ function BibliothequeBureau({
   const nouveauDossier = (dans?: string) => {
     if (!outils) return
     preparerClavier()
-    const ou = dans ?? dossier ?? outils.espace.racine
+    const ou = dans ?? dossierOuRanger ?? outils.espace.racine
     setMenuNeuf(false)
     // Il naît là où on le voit : l'endroit qui le range, sans puce qui le cacherait ni recherche.
     if (dossier !== ou || cherche || (filtre !== 'tout' && filtre !== 'toile')) {
@@ -1677,14 +1688,14 @@ function BibliothequeBureau({
   importerCourant.current = importerIci
   // Fichier › Importer… dans Notak de bureau : dans le dossier qu'on parcourt, sinon à la racine, comme un fichier lâché sur le fond.
   const ciblePage = useRef<string | null>(null)
-  ciblePage.current = dossier
+  ciblePage.current = dossierOuRanger
   useEffect(() => (espace ? ecouterImportBureau((f) => importerCourant.current(f, ciblePage.current ?? espace.racine)) : undefined), [espace])
   const apporteDesFichiers = (e: DragEvent) => !!importer && !!espace && e.dataTransfer.types.includes('Files')
   const surApport = (e: DragEvent<HTMLDivElement>) => {
     if (!apporteDesFichiers(e)) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'copy'
-    const cible = (e.target as HTMLElement).closest?.<HTMLElement>('[data-depot]')?.dataset.depot ?? dossier ?? espace!.racine
+    const cible = (e.target as HTMLElement).closest?.<HTMLElement>('[data-depot]')?.dataset.depot ?? dossierOuRanger ?? espace!.racine
     if (apport?.cible !== cible) setApport({ cible })
   }
   // Sorti de la page, et non d'une tuile vers sa voisine.
@@ -1695,7 +1706,7 @@ function BibliothequeBureau({
     if (!apporteDesFichiers(e)) return
     e.preventDefault()
     setApport(null)
-    importerIci([...e.dataTransfer.files], apport?.cible ?? dossier ?? espace!.racine)
+    importerIci([...e.dataTransfer.files], apport?.cible ?? dossierOuRanger ?? espace!.racine)
   }
   /** La toile qui prendrait ce qu'on glisse : des tuiles, ou des fichiers de la machine. */
   const survolDepot = glisse?.cible ?? apport?.cible ?? null
@@ -1709,8 +1720,10 @@ function BibliothequeBureau({
       {combien(r) > 0 && <small>{combien(r)}</small>}
     </button>
   )
-  /** Ce que dit une vue vide : le genre de la puce s'il y en a une, sinon la racine ou le dossier qu'on parcourt, sinon la portée. */
+  /** Ce que dit une vue vide : le dossier qui n'est pas partagé, sinon le genre de la puce s'il y en a une, sinon la racine ou le dossier qu'on parcourt, sinon la portée. */
   const vide = (): { texte: string; aide: string } =>
+    pasPartage ? { texte: t('biblio.pasPartage'), aide: t('biblio.pasPartage.aide') } : videIci()
+  const videIci = (): { texte: string; aide: string } =>
     filtre !== 'tout'
       ? { texte: t(`biblio.vide.${PLURIEL[filtre]}`), aide: dossier === racine ? t(`biblio.vide.${PLURIEL[filtre]}.aide`, { espace: nomRacine }) : t('biblio.vide.filtre.aide') }
       : dossier && dossier === racine
@@ -2040,7 +2053,7 @@ function BibliothequeBureau({
           />
         ) : visibles.length === 0 && !neuf && !(cherche && passagesVus.length > 0) ? (
           <div className="biblio-vide">
-            <Icone nom={cherche ? 'recherche' : filtre !== 'tout' ? ICONE_GENRE[filtre] : dossier && dossier !== racine ? 'dossier' : ICONE_PORTEE[portee]} taille={28} trait={1.5} />
+            <Icone nom={cherche ? 'recherche' : filtre !== 'tout' && !pasPartage ? ICONE_GENRE[filtre] : dossier && dossier !== racine ? 'dossier' : ICONE_PORTEE[portee]} taille={28} trait={1.5} />
             <p>{cherche ? t('biblio.aucunResultat', { requete: requete.trim() }) : vide().texte}</p>
             {!cherche && <small>{vide().aide}</small>}
             {cherche && espace && (

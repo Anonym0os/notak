@@ -339,6 +339,46 @@ describe('la page', () => {
     expect(rubrique('Favoris').textContent).toBe('Favoris2')
   })
 
+  it('le lien d’un dossier qui n’est pas partagé le dit, au lieu de le montrer vide ; ce qu’on crée de là va à la racine', async () => {
+    const crees: [string, string | undefined][] = []
+    const vide = () => hote.querySelector('.biblio-vide')?.textContent
+    // Une puce restée dans l'adresse n'y change rien.
+    for (const suite of ['', '&type=arbre']) {
+      history.replaceState(null, '', `/?dossier=ailleurs${suite}`)
+      await ouvrir(async () => TOUTES, async (g, dans) => (crees.push([g, dans]), { tableau: 'racine', element: 'neuf' }))
+      expect(vide()).toBe('Ce dossier n’est pas partagé avec votre compte.Demandez l’accès à son propriétaire ou à la personne qui vous a transmis le lien.')
+      expect(hote.querySelector('h1')!.textContent).toBe('Dossier')
+      expect(hote.querySelector('.biblio-tuile-neuve')).toBeNull()
+      expect(hote.querySelector('.biblio-ouvrir-toile-lien')).toBeNull()
+      act(() => racine.unmount())
+      racine = createRoot(hote)
+    }
+    history.replaceState(null, '', '/?dossier=ailleurs')
+    await ouvrir(async () => TOUTES, async (g, dans) => (crees.push([g, dans]), { tableau: 'racine', element: 'neuf' }))
+    act(() => hote.querySelector<HTMLButtonElement>('.biblio-nouveau-bouton')!.click())
+    await act(async () => [...hote.querySelectorAll<HTMLButtonElement>('.biblio-nouveau [role="menuitem"]')].find((b) => b.textContent!.startsWith('Page'))!.click())
+    expect(crees).toEqual([['document', undefined]])
+  })
+
+  it('un dossier vide qu’on lit reste « vide » ; vu ici puis jeté, il ne devient pas un dossier qu’on ne partage pas ; sans serveur non plus', async () => {
+    const voyage = TOUTES.filter((e) => e.tableau === 'voyage' && e.element === null)
+    const vide = () => hote.querySelector('.biblio-vide')!.textContent
+    let liste = voyage
+    let prevenir = () => {}
+    history.replaceState(null, '', '/?dossier=voyage')
+    await act(async () => racine.render(<PageBibliotheque charger={async () => liste} racine="racine" ecouter={(f) => ((prevenir = f), () => {})} />))
+    expect(vide()).toContain('Ce dossier est vide.')
+    expect(hote.querySelector('.biblio-tuile-neuve')).not.toBeNull()
+    liste = []
+    await act(async () => prevenir())
+    expect(hote.textContent).not.toContain('n’est pas partagé')
+    act(() => racine.unmount())
+    racine = createRoot(hote)
+    history.replaceState(null, '', '/?dossier=ailleurs')
+    await act(async () => racine.render(<PageBibliotheque charger={async () => TOUTES} racine="racine" partages={false} />))
+    expect(vide()).toContain('Ce dossier est vide.')
+  })
+
   it('la recherche filtre tout, d’où qu’on soit, et dit quand rien ne répond', async () => {
     await ouvrir(async () => TOUTES)
     const champ = hote.querySelector<HTMLInputElement>('input[type="search"]')!
