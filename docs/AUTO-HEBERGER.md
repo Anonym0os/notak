@@ -645,6 +645,10 @@ ce que demande le premier lancement : [README](../README.fr.md#installer-lapp-de
 - **HTTPS avec un vrai certificat** (Let's Encrypt par Caddy, par exemple) est exigé : l'app refuse un certificat
   auto-signé ou expiré, et le HTTP en clair. Seule exception : `http://localhost`, pour un essai sur sa machine. Un
   serveur du réseau local, sans nom de domaine : voir « Un serveur à la maison, sans nom de domaine ».
+- **Un lien vers une toile s'ouvre d'abord dans le navigateur** : l'app publiée ne connaît pas l'adresse de votre
+  serveur, et un Mac, un iPhone ou un iPad ne lui confie que les liens des serveurs qu'elle nomme. Dans la page,
+  « Ouvrir dans l'application » (le menu à votre nom, ou l'écran de connexion) ouvre la même toile dans l'app, si elle
+  est connectée à votre serveur.
 - **La connexion par mot de passe** se fait dans l'app. **Celle par Google, Microsoft, GitHub ou le SSO d'un espace**
   passe par votre navigateur : ces fournisseurs refusent de s'afficher dans une app. L'app montre un code, ouvre la page
   `/bureau/autoriser` de votre serveur dans le navigateur, où vous vous connectez comme d'habitude ; la page dit d'où et

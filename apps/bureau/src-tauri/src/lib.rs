@@ -15,7 +15,7 @@
 /// - garder la fenêtre chez elle (`navigation.rs`) : un lien vers un autre site s'ouvre dans le navigateur.
 /// - lire les fichiers choisis par Fichier › Importer… (⌘O, `menu.rs`), un à un, et seulement ceux-là ;
 /// - recopier les toiles dans le dossier Notak d'iCloud Drive (`nuage.rs`), où les retrouvent les autres appareils ;
-/// - ouvrir dans la fenêtre la page d'un lien `notak://` cliqué ailleurs, d'un serveur déjà relié (`lien.rs`, macOS et
+/// - ouvrir dans la fenêtre la page d'un lien `notak://` ou `https` cliqué ailleurs, d'un serveur déjà relié (`lien.rs`, macOS et
 ///   iOS) ;
 /// Et, pour la page d'un serveur, photographier la fenêtre pour un signalement (`capturer_fenetre`).
 ///
@@ -408,7 +408,7 @@ pub fn run() {
                 }
                 // Un double clic sur une copie `.notak` dans le Finder, peut-être avant que la fenêtre n'existe : la file
                 // l'attend, et la page la lira en arrivant.
-                // Ou un lien `notak://` cliqué ailleurs (`lien.rs`).
+                // Ou un lien cliqué ailleurs, `notak://` ou l'adresse `https` d'un serveur (`lien.rs`).
                 #[cfg(target_os = "macos")]
                 RunEvent::Opened { urls } => {
                     fichiers::recevoir(_app, fichiers::chemins_des_adresses(&urls));
@@ -419,7 +419,8 @@ pub fn run() {
             // Sur un iPhone ou un iPad, le système remet de même un lien `notak://` touché ailleurs : celui de la fiche
             // d'un outil relié, ou la fin de la connexion par code. L'app lancée, par la scène (`scene:openURLContexts:`) ; au
             // lancement, par le relais du plugin `appareil` (`LienDuLancement`), tao ne lisant pas ce que reçoit la
-            // connexion de la scène.
+            // connexion de la scène. L'adresse `https` d'un serveur (un lien universel) suit le même chemin
+            // (`scene:continueUserActivity:`).
             #[cfg(target_os = "ios")]
             if let RunEvent::Opened { urls } = evenement {
                 lien::recevoir(_app, &urls);

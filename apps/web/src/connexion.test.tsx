@@ -33,6 +33,8 @@ afterEach(() => {
   act(() => racine.unmount())
   hote.remove()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  history.replaceState(null, '', '/')
 })
 
 const monter = async (surConnexion = vi.fn(), notice?: { texte: string; urgent?: boolean }) => {
@@ -52,6 +54,28 @@ const envoyer = () => act(async () => void hote.querySelector('form')!.requestSu
 const bouton = (texte: RegExp) => [...hote.querySelectorAll('button')].find((b) => texte.test(b.textContent ?? '') || texte.test(b.getAttribute('aria-label') ?? ''))!
 
 describe('l’écran de connexion', () => {
+  it('arrivé par le lien d’une toile sur un iPhone : l’application, où l’on est peut-être déjà connecté', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X)')
+    history.replaceState(null, '', '/t/abcdefgh')
+    await monter()
+    const lien = hote.querySelector<HTMLAnchorElement>('a[href^="notak:"]')!
+    expect(lien.textContent).toBe('Ouvrir dans l’application')
+    expect(lien.getAttribute('href')).toBe(`notak://${location.host}/t/abcdefgh`)
+    expect(document.getElementById(lien.getAttribute('aria-describedby')!)?.textContent).toBe('Si Notak est installé sur cet appareil')
+  })
+
+  it('sans lien suivi, ou ailleurs que sur un appareil d’Apple, l’écran n’en parle pas', async () => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+    await monter()
+    expect(hote.querySelector('a[href^="notak:"]')).toBeNull()
+    act(() => racine.unmount())
+    racine = createRoot(hote)
+    agent.mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+    history.replaceState(null, '', '/t/abcdefgh')
+    await monter()
+    expect(hote.querySelector('a[href^="notak:"]')).toBeNull()
+  })
+
   it('une adresse mal formée se dit avant d’aller au serveur, et son champ se marque', async () => {
     await monter()
     await ecrire('email', 'ana@exemple')

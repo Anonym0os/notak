@@ -418,6 +418,9 @@ enum Secousse {
 /// comme s'ils arrivaient à l'instant : ils suivent le même chemin, et la coque les relit de même. Posé avant que la scène
 /// se connecte : sans manifeste de scènes, la coque et ses plugins se préparent dans `didFinishLaunching`. À retirer le
 /// jour où tao lira `urlContexts` lui-même, sans quoi le lien du lancement arriverait deux fois.
+///
+/// De même pour l'adresse `https` d'un serveur, touchée dans Messages ou Mail, Notak fermé (un lien universel) : elle est
+/// dans `options.userActivities`, et tao ne l'attend que l'app déjà lancée (`scene:continueUserActivity:`).
 enum LienDuLancement {
   static func relayer() { _ = pose }
 
@@ -425,15 +428,22 @@ enum LienDuLancement {
     guard let classe = NSClassFromString("TaoSceneDelegate") else { return }
     let selecteur = NSSelectorFromString("scene:willConnectToSession:options:")
     let ouvrir = NSSelectorFromString("scene:openURLContexts:")
+    let poursuivre = NSSelectorFromString("scene:continueUserActivity:")
     guard let methode = class_getInstanceMethod(classe, selecteur) else { return }
     typealias Appel = @convention(c) (AnyObject, Selector, UIScene, UISceneSession, UIScene.ConnectionOptions) -> Void
     let avant = unsafeBitCast(method_getImplementation(methode), to: Appel.self)
     let apres: @convention(block) (AnyObject, UIScene, UISceneSession, UIScene.ConnectionOptions) -> Void = { delegue, scene, session, options in
       avant(delegue, selecteur, scene, session, options)
-      let liens = options.urlContexts
-      guard !liens.isEmpty, let delegue = delegue as? NSObject, delegue.responds(to: ouvrir) else { return }
+      guard let delegue = delegue as? NSObject else { return }
       // Au tour suivant de la boucle : la scène est connectée, et tao reçoit le lien comme un autre.
-      DispatchQueue.main.async { _ = delegue.perform(ouvrir, with: scene, with: liens) }
+      let liens = options.urlContexts
+      if !liens.isEmpty, delegue.responds(to: ouvrir) {
+        DispatchQueue.main.async { _ = delegue.perform(ouvrir, with: scene, with: liens) }
+      }
+      let pages = options.userActivities.filter { $0.activityType == NSUserActivityTypeBrowsingWeb && $0.webpageURL != nil }
+      if let page = pages.first, delegue.responds(to: poursuivre) {
+        DispatchQueue.main.async { _ = delegue.perform(poursuivre, with: scene, with: page) }
+      }
     }
     method_setImplementation(methode, imp_implementationWithBlock(apres))
   }()

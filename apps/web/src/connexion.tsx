@@ -2,6 +2,7 @@ import { Icone, lireReglages, themeEffectif, useHabillages, useSystemeSombre } f
 import { t } from './langue'
 import { Marque } from './PageApp'
 import { estServeurDansApp } from './bureau'
+import { lienPourLAppIci } from './lienApp'
 import { ConnexionParCode } from './serveur/ConnexionParCode'
 import { FichierEnAttente } from './serveur/FichierEnAttente'
 import { LigneServeur } from './serveur/LigneServeur'
@@ -100,6 +101,8 @@ export function EcranConnexion({
   // (`serveur/appareil.ts`). Google refuse les vues web intégrées, sur iOS comme ailleurs.
   const enApp = estServeurDansApp()
   const [parCode, setParCode] = useState(false)
+  // Arrivé par le lien d'une toile ou d'un dossier dans un navigateur où l'on n'est pas connecté : l'app l'est peut-être.
+  const [dansLApp] = useState(() => (location.pathname === '/' && !location.search ? null : lienPourLAppIci()))
 
   useEffect(() => {
     void moyensConnexion().then((m) => {
@@ -332,6 +335,16 @@ export function EcranConnexion({
               </button>
               <small id="connexion-navigateur-aide" className="connexion-indice">
                 {t('serveur.connexion.dansNavigateurAide')}
+              </small>
+            </div>
+          )}
+          {dansLApp && mode !== 'nouveau' && (
+            <div className="connexion-navigateur">
+              <a className="bouton-lien" href={dansLApp} aria-describedby="connexion-app-aide">
+                {t('serveur.versLApp')}
+              </a>
+              <small id="connexion-app-aide" className="connexion-indice">
+                {t('serveur.versLApp.detail')}
               </small>
             </div>
           )}

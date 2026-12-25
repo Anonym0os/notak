@@ -4,9 +4,17 @@
 /// - `notak://notak.exemple.fr/?dossier=<dossier>` : un dossier, dans la bibliothèque ;
 /// - `notak://notak.exemple.fr/?dossier=<dossier>&element=<élément>` : ce qu'il range (une page, une photo…) ;
 /// - `notak://notak.exemple.fr/t/<toile>` : une toile ;
+/// - `notak://notak.exemple.fr/t/<toile>/e/<élément>` : ce qu'on y ouvre en grand (un document, une carte mentale), et
+///   `#<bloc>` pour un bloc du document ;
 /// - `notak://notak.exemple.fr/` : la bibliothèque ;
 /// - `notak://notak.exemple.fr/relier?source=…&cle=…&titre=…&retour=…` : le dossier de la fiche d'un autre outil, à
 ///   créer d'un clic s'il n'existe pas encore.
+///
+/// L'adresse `https` elle-même, touchée dans Messages ou Mail, arrive ici aussi : un lien universel, pour les serveurs que
+/// l'app nomme dans ses droits (`com.apple.developer.associated-domains`) et qui la nomment en retour
+/// (`/.well-known/apple-app-site-association`, `apps/serveur/src/lienApp.ts`). Elle suit les mêmes règles, sans la
+/// bibliothèque ni `/relier`. Celle que Notak n'ouvre pas (un serveur auquel il n'est pas relié, une autre page) repart
+/// dans le navigateur (`Suite::Navigateur`), où elle serait allée sans l'app.
 ///
 /// Le système le remet à la coque (`RunEvent::Opened` : `Info.plist` déclare le schéma sur le Mac, `Info.ios.plist` sur
 /// un iPhone ou un iPad), qui le relit sans lui faire confiance : n'importe quelle page web peut en ouvrir un.
@@ -23,6 +31,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Url};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::acces::{self, normaliser, Acces};
 use crate::appel::{Cadence, Erreur};
@@ -107,17 +116,24 @@ pub fn ramene_seulement(url: &Url) -> bool {
         && url.password().is_none()
 }
 
-/// Relit un lien `notak://` ; rien s'il n'a pas l'une des formes permises.
+/// L'adresse d'une page, telle que le navigateur l'ouvrirait : un lien universel.
+fn universel(url: &Url) -> bool {
+    url.scheme() == "https"
+}
+
+/// Relit un lien `notak://` ou une adresse `https` ; rien s'il n'a pas l'une des formes permises.
 pub fn lire(url: &Url) -> Option<Lien> {
-    if url.scheme() != SCHEMA || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
+    if !(url.scheme() == SCHEMA || universel(url)) || !url.username().is_empty() || url.password().is_some() {
         return None;
     }
     // Hors des schémas du web, l'hôte se lit tel quel : `normaliser` le relit comme celui d'une adresse `https`, en
     // minuscules et en punycode, et refuse ce qu'il refuserait tapé à la main.
     let hote = url.host_str().filter(|h| !h.is_empty())?;
+    // Une adresse `https` garde son schéma, même sur cet ordinateur ; un lien `notak://` n'en a pas, `normaliser` le choisit.
+    let schema = if universel(url) { "https://" } else { "" };
     let origine = normaliser(&match url.port() {
-        Some(p) => format!("{hote}:{p}"),
-        None => hote.to_string(),
+        Some(p) => format!("{schema}{hote}:{p}"),
+        None => format!("{schema}{hote}"),
     })
     .ok()?;
     let mut vers = Url::parse(&format!("{origine}/")).ok()?;
@@ -127,26 +143,40 @@ pub fn lire(url: &Url) -> Option<Lien> {
             parametres.push((cle.into_owned(), valeur.into_owned()));
         }
     }
+    // Un fragment ne se lit que d'un document ouvert en grand, plus bas : le bloc où aller.
+    if url.fragment().is_some() && !url.path().starts_with("/t/") {
+        return None;
+    }
     match url.path() {
         "" | "/" => match parametres.as_slice() {
-            [] => {}
+            // La bibliothèque entière n'est pas un lien qu'on envoie : son adresse `https` reste au navigateur.
+            [] if !universel(url) => {}
             [(d, dossier)] if d == "dossier" && tableau(dossier) => vers.set_query(Some(&format!("dossier={dossier}"))),
             [(d, dossier), (e, el)] if d == "dossier" && e == "element" && tableau(dossier) && element(el) => {
                 vers.set_query(Some(&format!("dossier={dossier}&element={el}")))
             }
             _ => return None,
         },
-        "/relier" => {
+        "/relier" if !universel(url) => {
             let q = relier(&parametres)?;
             vers.set_path("/relier");
             vers.set_query(Some(&q));
         }
         chemin => {
-            let toile = chemin.strip_prefix("/t/").filter(|t| tableau(t))?;
-            if !parametres.is_empty() || url.query().is_some() {
+            if url.query().is_some() {
                 return None;
             }
-            vers.set_path(&format!("/t/{toile}"));
+            let reste = chemin.strip_prefix("/t/")?;
+            match reste.split_once("/e/") {
+                None if tableau(reste) && url.fragment().is_none() => vers.set_path(&format!("/t/{reste}")),
+                Some((toile, el)) if tableau(toile) && element(el) => {
+                    vers.set_path(&format!("/t/{toile}/e/{el}"));
+                    if let Some(bloc) = url.fragment() {
+                        vers.set_fragment(Some(Some(bloc).filter(|b| element(b))?));
+                    }
+                }
+                _ => return None,
+            }
         }
     }
     Some(Lien { origine, vers })
@@ -157,10 +187,39 @@ const LIENS_MAX: usize = 3;
 const LIENS_DUREE: Duration = Duration::from_secs(10);
 static CADENCE: Cadence = Cadence::new(LIENS_MAX, LIENS_DUREE);
 
-/// Les adresses que le système remet à la coque : les liens `notak://`, et eux seuls (les fichiers vont à
-/// `fichiers.rs`). Le dernier lien l'emporte : deux pages ne s'ouvrent pas l'une sur l'autre.
+/// Ce que devient un lien reçu.
+#[derive(Debug, PartialEq, Eq)]
+enum Suite {
+    /// Sa page s'ouvre dans la fenêtre.
+    Ouvrir(Lien),
+    /// Notak dit pourquoi il ne s'ouvre pas : un lien `notak://` n'a pas d'autre endroit où aller. L'hôte, s'il se lit.
+    Dire(Refus, String),
+    /// Une adresse `https` que Notak n'ouvre pas : elle va au navigateur, comme si l'app n'était pas là.
+    Navigateur,
+}
+
+/// Où va ce lien, d'après sa forme et les serveurs auxquels Notak est relié.
+fn suite(url: &Url, relie: impl Fn(&str) -> bool) -> Suite {
+    let Some(lien) = lire(url) else {
+        return if universel(url) { Suite::Navigateur } else { Suite::Dire(Refus::Illisible, String::new()) };
+    };
+    if relie(&lien.origine) {
+        return Suite::Ouvrir(lien);
+    }
+    if universel(url) {
+        return Suite::Navigateur;
+    }
+    Suite::Dire(Refus::PasRelie, hote_de(&lien.origine))
+}
+
+fn hote_de(origine: &str) -> String {
+    Url::parse(origine).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()
+}
+
+/// Les adresses que le système remet à la coque : les liens `notak://` et les adresses `https` d'un serveur, et eux
+/// seuls (les fichiers vont à `fichiers.rs`). Le dernier lien l'emporte : deux pages ne s'ouvrent pas l'une sur l'autre.
 pub fn recevoir(app: &AppHandle, urls: &[Url]) {
-    let Some(url) = urls.iter().rev().find(|u| u.scheme() == SCHEMA) else { return };
+    let Some(url) = urls.iter().rev().find(|u| u.scheme() == SCHEMA || universel(u)) else { return };
     if ramene_seulement(url) {
         montrer(app);
         return;
@@ -170,19 +229,22 @@ pub fn recevoir(app: &AppHandle, urls: &[Url]) {
         return;
     }
     let (Some(etat), Some(garde)) = (app.try_state::<Acces>(), app.try_state::<Origines>()) else { return };
-    montrer(app);
     let francais = en_francais();
-    let Some(lien) = lire(url) else {
-        dire(app, textes(francais, ICI, Refus::Illisible, ""));
-        return;
+    let relie = |origine: &str| etat.reglage.lire().serveur.as_deref() == Some(origine) || garde.serveur.lire().as_deref() == Some(origine);
+    let lien = match suite(url, relie) {
+        Suite::Ouvrir(lien) => lien,
+        Suite::Dire(refus, hote) => {
+            montrer(app);
+            dire(app, textes(francais, ICI, refus, &hote));
+            return;
+        }
+        Suite::Navigateur => {
+            au_navigateur(app, url);
+            return;
+        }
     };
-    let hote = Url::parse(&lien.origine).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
-    let relie = etat.reglage.lire().serveur.as_deref() == Some(lien.origine.as_str())
-        || garde.serveur.lire().as_deref() == Some(lien.origine.as_str());
-    if !relie {
-        dire(app, textes(francais, ICI, Refus::PasRelie, &hote));
-        return;
-    }
+    montrer(app);
+    let hote = hote_de(&lien.origine);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         match acces::ouvrir_lien(&app, &lien.origine, lien.vers).await {
@@ -193,6 +255,33 @@ pub fn recevoir(app: &AppHandle, urls: &[Url]) {
             }
         }
     });
+}
+
+/// Rend une adresse `https` au navigateur. Sur le Mac, on le nomme : sans cela, le système rendrait le lien à Notak, à
+/// qui il appartient. Sur un iPhone ou un iPad, un lien universel que l'app ouvre elle-même va toujours au navigateur.
+fn au_navigateur(app: &AppHandle, url: &Url) {
+    #[cfg(target_os = "macos")]
+    let ouvert = match navigateur() {
+        Some(n) => app.opener().open_url(url.as_str(), Some(n)),
+        None => {
+            eprintln!("Notak : aucun navigateur à qui rendre {url}");
+            return;
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let ouvert = app.opener().open_url(url.as_str(), None::<&str>);
+    if let Err(e) = ouvert {
+        eprintln!("Notak : impossible de rendre {url} au navigateur ({e})");
+    }
+}
+
+/// Le navigateur de la personne : l'application qui ouvre une page dont aucune app n'est propriétaire (`example.com`).
+#[cfg(target_os = "macos")]
+fn navigateur() -> Option<String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{ns_string, NSURL};
+    let page = NSURL::URLWithString(ns_string!("https://example.com/"))?;
+    NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&page)?.path().map(|p| p.to_string())
 }
 
 /// La fenêtre de Notak, devant les autres. Sur un iPhone ou un iPad, le système y a déjà mis l'app.
@@ -288,6 +377,81 @@ mod essais {
     }
 
     #[test]
+    fn un_lien_mene_a_ce_qu_on_ouvre_en_grand_sur_une_toile_et_a_un_bloc_du_document() {
+        for schema in ["notak", "https"] {
+            for chemin in ["/t/abcdefgh/e/e1", "/t/abcdefgh/e/01MAFBVTVPNGMD4FHK4EF1F33E", "/t/abcdefgh/e/e1#bloc-7"] {
+                assert_eq!(
+                    lu(&format!("{schema}://notak.exemple.fr{chemin}")),
+                    Some(("https://notak.exemple.fr".into(), format!("https://notak.exemple.fr{chemin}"))),
+                    "{schema} {chemin}"
+                );
+            }
+            for chemin in ["/t/abcdefgh/e/", "/t/abcdefgh/e/e1/", "/t/abcdefgh/e/e1/e/e2", "/t/court/e/e1", "/t/abcdefgh/e/a%2Fb", "/t/abcdefgh/e/e1#", "/t/abcdefgh/e/e1#a%20b", "/t/abcdefgh/e/e1?x=1"] {
+                assert_eq!(lu(&format!("{schema}://notak.exemple.fr{chemin}")), None, "{schema} {chemin}");
+            }
+        }
+    }
+
+    #[test]
+    fn l_adresse_https_d_une_page_s_ouvre_comme_un_lien() {
+        let o = || "https://notak.exemple.fr".to_string();
+        for adresse in [
+            "https://notak.exemple.fr/t/abcdefgh",
+            "https://notak.exemple.fr/?dossier=Abc_123-xyz",
+            "https://notak.exemple.fr/?dossier=Abc_123-xyz&element=e1",
+        ] {
+            assert_eq!(lu(adresse), Some((o(), adresse.into())), "{adresse}");
+        }
+        assert_eq!(lu("https://Notak.Exemple.FR:443/t/abcdefgh"), Some((o(), "https://notak.exemple.fr/t/abcdefgh".into())));
+        assert_eq!(lu("https://notak.exemple.fr:8443/t/abcdefgh"), Some(("https://notak.exemple.fr:8443".into(), "https://notak.exemple.fr:8443/t/abcdefgh".into())));
+    }
+
+    #[test]
+    fn une_adresse_https_d_une_autre_page_ne_s_ouvre_pas_ici() {
+        for adresse in [
+            // La bibliothèque, le dossier d'une fiche, l'accord d'une connexion, un lien visiteur, une invitation.
+            "https://notak.exemple.fr/",
+            "https://notak.exemple.fr/relier?source=crm&cle=societe:42",
+            "https://notak.exemple.fr/bureau/autoriser?user_code=ABCDEFGH",
+            "https://notak.exemple.fr/p/abcdefghijklmnop",
+            "https://notak.exemple.fr/invitation#abcdefghijklmnop",
+            "https://notak.exemple.fr/?invitation=abcdefgh",
+            "https://notak.exemple.fr/api/moi",
+            // Les mêmes garde-fous que pour `notak://`.
+            "https://moi:secret@notak.exemple.fr/t/abcdefgh",
+            "https://notak.exemple.fr/t/abcdefgh#ailleurs",
+            "https://notak.exemple.fr/?dossier=abcdefgh#ailleurs",
+            "https://notak.exemple.fr/t/../api/moi",
+            "https://notak.exemple.fr/t/%2E%2E%2Fapi",
+            "https://notak.exemple.fr/t/abcdefgh?retour=https://ailleurs.fr",
+            "https://notak.exemple.fr/?dossier=abcdefgh&retour=https://ailleurs.fr",
+            "https://tauri.localhost/t/abcdefgh",
+            "https://[::1]/t/abcdefgh",
+            // En clair, jamais.
+            "http://notak.exemple.fr/t/abcdefgh",
+            "http://localhost:3005/t/abcdefgh",
+        ] {
+            assert_eq!(lu(adresse), None, "{adresse}");
+        }
+    }
+
+    #[test]
+    fn seul_un_serveur_deja_relie_s_ouvre_et_une_adresse_https_refusee_va_au_navigateur() {
+        let relie = |origine: &str| origine == "https://notak.exemple.fr";
+        let suite = |adresse: &str| suite(&Url::parse(adresse).unwrap(), relie);
+        for adresse in ["https://notak.exemple.fr/t/abcdefgh", "notak://notak.exemple.fr/t/abcdefgh"] {
+            assert!(matches!(suite(adresse), Suite::Ouvrir(l) if l.vers.as_str() == "https://notak.exemple.fr/t/abcdefgh"), "{adresse}");
+        }
+        // Un autre serveur, un autre port, une page que Notak n'ouvre pas : le navigateur, sans un mot.
+        for adresse in ["https://ailleurs.fr/t/abcdefgh", "https://notak.exemple.fr:8443/t/abcdefgh", "https://notak.exemple.fr/p/abcdefghijklmnop"] {
+            assert_eq!(suite(adresse), Suite::Navigateur, "{adresse}");
+        }
+        // Un lien `notak://` n'a pas d'autre endroit où aller : Notak dit pourquoi.
+        assert_eq!(suite("notak://ailleurs.fr/t/abcdefgh"), Suite::Dire(Refus::PasRelie, "ailleurs.fr".into()));
+        assert_eq!(suite("notak://notak.exemple.fr/api/moi"), Suite::Dire(Refus::Illisible, String::new()));
+    }
+
+    #[test]
     fn un_lien_ouvre_la_page_qui_cree_le_dossier_d_une_fiche() {
         let o = || "https://notak.exemple.fr".to_string();
         assert_eq!(
@@ -317,7 +481,7 @@ mod essais {
     fn un_lien_d_une_autre_forme_ne_mene_nulle_part() {
         for adresse in [
             // Un autre schéma, des identifiants, un fragment.
-            "https://notak.exemple.fr/t/abcdefgh",
+            "http://notak.exemple.fr/t/abcdefgh",
             "notak://moi:secret@notak.exemple.fr/t/abcdefgh",
             "notak://notak.exemple.fr/t/abcdefgh#ailleurs",
             // Un autre chemin, ou un chemin qui sort de ceux de Notak.

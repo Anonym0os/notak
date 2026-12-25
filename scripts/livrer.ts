@@ -3,7 +3,8 @@
  * (`docs/LIVRER.md`). La CI fait la même chose à chaque fusion sur main (`.github/workflows/livrer.yml`).
  *
  *   bun run livrer verifier     ce qui manque, ici et chez Apple (clé, fiche, certificats, profil), sans rien changer
- *   bun run livrer profil       crée ou renouvelle le profil « Mac App Store » de Notak, par l'API App Store Connect
+ *   bun run livrer profil       active chez Apple les capacités qui manquent à l'identifiant, puis crée ou renouvelle le
+ *                               profil « Mac App Store » de Notak, par l'API App Store Connect
  *   bun run livrer ios          construit l'IPA (iPhone et iPad) et l'envoie à App Store Connect
  *   bun run livrer mac          construit Notak.app cloisonné, son .pkg signé, et l'envoie
  *   bun run livrer              les deux, sous le même numéro de build
@@ -27,10 +28,16 @@ import { CLI } from './bureau.ts'
 const racine = new URL('..', import.meta.url).pathname
 const coque = join(racine, 'apps/bureau/src-tauri')
 const projetIos = join(coque, 'gen/apple')
+const DROITS_MAC = join(coque, 'Notak.boutique.entitlements')
 
 export const IDENTIFIANT = 'app.notak.bureau'
 export const EQUIPE = '2MLG399MFA'
 export const CONTENEUR_ICLOUD = 'iCloud.app.notak.bureau'
+/** Les capacités de l'identifiant chez Apple que les droits de l'app demandent (`Notak.boutique.entitlements`, `gen/apple`). */
+export const CAPACITES = {
+  ICLOUD: `la capacité iCloud (conteneur ${CONTENEUR_ICLOUD}) sur ${IDENTIFIANT}`,
+  ASSOCIATED_DOMAINS: `la capacité « Associated Domains » (les liens https ouverts dans l’app) sur ${IDENTIFIANT} : bun run livrer profil`,
+} as const
 export const NOM_PROFIL_MAC = 'Notak Mac App Store'
 /** À côté de la clé, hors du dépôt : la construction de la CI (un autre dossier sur ce Mac) le trouve aussi. */
 export const PROFIL_MAC = join(homedir(), '.appstoreconnect/Notak_Mac_App_Store.provisionprofile')
@@ -73,6 +80,16 @@ export function identiteInstalleur(sortie: string, equipe = EQUIPE): string | nu
     if (m && m[2] === equipe) return m[1]
   }
   return null
+}
+
+/**
+ * Les droits que l'app demande et que le profil ne lui accorde pas : signée ainsi, elle serait refusée à l'envoi, ou ne
+ * s'ouvrirait pas. Seuls les droits `com.apple.developer.*` passent par le profil ; les autres (le bac à sable) sont libres.
+ */
+export function droitsHorsDuProfil(droits: string, profil: string): string[] {
+  const cles = (plist: string) => [...plist.matchAll(/<key>(com\.apple\.developer\.[\w.-]+)<\/key>/g)].map((m) => m[1]!)
+  const accordes = new Set(cles(profil))
+  return [...new Set(cles(droits))].filter((c) => !accordes.has(c))
 }
 
 /** Le jeton d'une requête à l'API App Store Connect : un JWT ES256 de vingt minutes, signé par la clé. */
@@ -160,11 +177,19 @@ async function manquesChezApple(ids: Identifiants): Promise<string[]> {
   else {
     const plateforme = bundle.attributes.platform
     if (plateforme !== 'UNIVERSAL' && plateforme !== 'MAC_OS') m.push(`l’identifiant ${IDENTIFIANT} est réservé à ${String(plateforme)} : il faut aussi macOS (achat universel)`)
-    const capacites = await api<Ressource[]>(ids, `/v1/bundleIds/${bundle.id}/bundleIdCapabilities`)
-    if (!capacites.data.some((c) => c.attributes.capabilityType === 'ICLOUD')) m.push(`la capacité iCloud (conteneur ${CONTENEUR_ICLOUD}) sur ${IDENTIFIANT}`)
+    for (const c of await capacitesManquantes(ids, bundle)) m.push(CAPACITES[c])
   }
   if (!existsSync(PROFIL_MAC)) m.push('le profil « Mac App Store » : bun run livrer profil')
+  else {
+    const manquants = droitsHorsDuProfil(readFileSync(DROITS_MAC, 'utf8'), sortie('security', ['cms', '-D', '-i', PROFIL_MAC]))
+    if (manquants.length) m.push(`un profil « Mac App Store » à jour, qui accorde ${manquants.join(', ')} : bun run livrer profil`)
+  }
   return m
+}
+
+async function capacitesManquantes(ids: Identifiants, bundle: Ressource): Promise<(keyof typeof CAPACITES)[]> {
+  const actives = await api<Ressource[]>(ids, `/v1/bundleIds/${bundle.id}/bundleIdCapabilities`)
+  return (Object.keys(CAPACITES) as (keyof typeof CAPACITES)[]).filter((c) => !actives.data.some((a) => a.attributes.capabilityType === c))
 }
 
 async function identifiantApple(ids: Identifiants): Promise<Ressource | undefined> {
@@ -194,13 +219,30 @@ async function verifier(): Promise<number> {
 
 /**
  * Le profil « Mac App Store » de Notak : l'identifiant, ses droits (iCloud compris) et le certificat « Apple
- * Distribution » de l'équipe. Un profil d'un an ; on en refait un neuf (l'ancien du même nom est supprimé).
+ * Distribution » de l'équipe. Un profil d'un an ; on en refait un neuf (l'ancien du même nom est supprimé). Un profil
+ * n'accorde que les capacités actives au moment où il se fait : « Associated Domains » s'active donc d'abord, si elle
+ * manque. iCloud demande en plus son conteneur, qui se choisit à la main chez Apple.
  */
 async function profil(): Promise<number> {
   const ids = identifiants(process.env, lire(IDS_FICHIER), homedir())
   if (!ids || !existsSync(ids.chemin)) return (console.error('La clé App Store Connect manque : bun run livrer verifier'), 1)
   const bundle = await identifiantApple(ids)
   if (!bundle) return (console.error(`${IDENTIFIANT} n’est pas enregistré chez Apple.`), 1)
+  const manquantes = await capacitesManquantes(ids, bundle)
+  if (manquantes.includes('ICLOUD')) return (console.error(`Il manque ${CAPACITES.ICLOUD}, à activer dans Certificats, identifiants et profils.`), 1)
+  if (manquantes.includes('ASSOCIATED_DOMAINS')) {
+    await api(ids, '/v1/bundleIdCapabilities', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          type: 'bundleIdCapabilities',
+          attributes: { capabilityType: 'ASSOCIATED_DOMAINS', settings: [] },
+          relationships: { bundleId: { data: { type: 'bundleIds', id: bundle.id } } },
+        },
+      }),
+    })
+    console.log(`Capacité « Associated Domains » activée sur ${IDENTIFIANT}.`)
+  }
   const certificats = await api<Ressource[]>(ids, '/v1/certificates?filter[certificateType]=DISTRIBUTION&limit=200')
   const valides = certificats.data.filter((c) => new Date(String(c.attributes.expirationDate)) > new Date())
   if (!valides.length) return (console.error('Aucun certificat « Apple Distribution » valide chez Apple.'), 1)

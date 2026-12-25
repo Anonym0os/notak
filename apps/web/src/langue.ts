@@ -1126,6 +1126,9 @@ export const fr: Textes = {
 
   // Le menu du compte dans l'app de bureau.
   'serveur.compte.changerServeur': 'Changer de serveur…',
+  // La même page dans l'app, depuis un navigateur : le menu du compte et l'écran de connexion.
+  'serveur.versLApp': 'Ouvrir dans l’application',
+  'serveur.versLApp.detail': 'Si Notak est installé sur cet appareil',
   'serveur.compte.toilesLocales': 'Toiles de cet ordinateur',
   'serveur.compte.toilesLocales.detail': 'Pour cette fois, sans serveur ni compte',
 
@@ -2309,6 +2312,8 @@ export const en: Textes = {
   'serveur.autoriser.codeMalForme': 'This code isn’t in the right format: eight letters and digits.',
 
   'serveur.compte.changerServeur': 'Change server…',
+  'serveur.versLApp': 'Open in the app',
+  'serveur.versLApp.detail': 'If Notak is installed on this device',
   'serveur.compte.toilesLocales': 'Canvases on this computer',
   'serveur.compte.toilesLocales.detail': 'Just this time, no server or account',
 

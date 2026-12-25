@@ -9,6 +9,7 @@ import { LigneMenu } from './LigneMenu'
 import { estBureau, estServeurDansApp, revenirIci } from './bureau'
 import { surAppareil } from './bureau/acces'
 import { annoncerBureau } from './serveur/annonces'
+import { lienPourLAppIci } from './lienApp'
 import { NotificationsEnFeuille, useNotifications } from './Cloche'
 
 /** Le raccourci de la bibliothèque, partout dans l'édition serveur (⌥⌘O). */
@@ -41,6 +42,8 @@ export function Compte({
   }
   const photo = moi.photo ? adressePhoto(moi.photo) : undefined
   const nonLues = notifications?.nonLues ?? 0
+  // Dans un navigateur, sur un appareil où l'app existe : la même page, dans l'app.
+  const dansLApp = ouvert ? lienPourLAppIci() : null
   const aller = (chemin: string) => (e: MouseEvent) => {
     regler(false)
     surLien(e, chemin)
@@ -103,6 +106,7 @@ export function Compte({
               }}
             />
           )}
+          {dansLApp && <LigneMenu icone="ouvrir" libelle={t('serveur.versLApp')} detail={t('serveur.versLApp.detail')} href={dansLApp} onClick={() => regler(false)} />}
           {estServeurDansApp() && (
             <>
               <div className="app-menu-sep" />

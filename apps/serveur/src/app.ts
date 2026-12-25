@@ -59,6 +59,7 @@ import { AUCUN_CHANGEMENT, type Bilan, bilanDuRangement, rienNeChange } from './
 import { RELATION_DU_ROLE, type Role, auMoins, role, roleDeRelation } from './droits.ts'
 import { decouvrirOidc } from './sso.ts'
 import { routesAgent } from './fram.ts'
+import { ASSOCIATION, CHEMIN_ASSOCIATION } from './lienApp.ts'
 import { lireBorne } from './lireBorne.ts'
 import { estFormatExport, exporterTexte, langueExport } from './exporter.ts'
 import { ErreurBanque, chercherImages } from './images.ts'
@@ -3244,6 +3245,10 @@ export function creerApp(ctx: Contexte): Hono {
   app.get('/api/apercu-lien/*', (c) => apercus.image(c, origineDe(c)))
 
   app.all('/api/*', (c) => c.json({ erreur: 'introuvable', code: 'introuvable' }, 404))
+
+  // Les liens de ce serveur que l'app Notak ouvre à la place du navigateur (`lienApp.ts`). Apple le lit sans compte, en
+  // JSON et sans détour ; la page de l'app, que toute adresse inconnue reçoit, ne lui dirait rien.
+  app.get(CHEMIN_ASSOCIATION, (c) => c.json(ASSOCIATION, 200, { 'cache-control': 'public, max-age=3600' }))
 
   // En production, le même serveur sert l'application web construite ; toute autre adresse (`/t/…`) reçoit la page.
   if (ctx.dossierWeb) {

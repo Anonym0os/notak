@@ -78,8 +78,8 @@ d'elle-même : le système pose `APP_SANDBOX_CONTAINER_ID` dans son environnemen
 - écrit un fichier choisi dans « Enregistrer sous » en place, et non par un voisin renommé : elle n'a droit qu'au fichier,
   pas au dossier.
 
-Ses droits sont dans `Notak.boutique.entitlements` : réseau sortant, fichiers choisis, dossier Téléchargements, micro
-et iCloud. Les données de la webview se rangent dans `~/Library/Containers/app.notak.bureau` : une app de bureau
+Ses droits sont dans `Notak.boutique.entitlements` : réseau sortant, fichiers choisis, dossier Téléchargements, micro,
+iCloud et le domaine dont les liens `https` ouvrent l'app (`apps/bureau/README.md`). Les données de la webview se rangent dans `~/Library/Containers/app.notak.bureau` : une app de bureau
 construite avant (hors sandbox) et celle de TestFlight ne partagent pas leurs toiles locales. Les toiles du dossier iCloud, elles, se
 retrouvent. Avant de passer de l'une à l'autre, on enregistre une copie `.notak`.
 
@@ -89,7 +89,10 @@ retrouvent. Avant de passer de l'une à l'autre, on enregistre une copie `.notak
 - **Le build iOS échoue à la signature** : la clé n'a pas l'accès *Admin*, ou Xcode n'a pas encore la session de
   l'équipe. Ouvrir Xcode une fois, puis *Réglages → Comptes*.
 - **Le build Mac est refusé à l'envoi** (« provisioning profile », « entitlements ») : le profil ne porte pas un droit
-  des `.entitlements`. Refaire `bun run livrer profil` après avoir coché la capacité sur l'identifiant.
+  des `.entitlements`. `bun run livrer verifier` dit lequel, avant toute construction. `bun run livrer profil` active
+  « Associated Domains » si elle manque, puis refait le profil ; une autre capacité se coche d'abord chez Apple, sur
+  l'identifiant. À faire avant de fusionner un droit neuf : la livraison s'arrête à la vérification tant que le profil
+  ne le porte pas.
 - **« bundle version must be higher »** : un numéro déjà envoyé. La livraison suivante, une minute après, prend le suivant.
 - **Un build mauvais est parti** : dans TestFlight, *Expirer le build*. Les appareils gardent le précédent, et la
   correction suivante part à la prochaine fusion.

@@ -1,6 +1,8 @@
 import { generateKeyPairSync, verify } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { identifiants, identiteInstalleur, jeton, numeroDeBuild, pathAvecRsyncApple } from './livrer.ts'
+import { APP_APPLE } from '../apps/serveur/src/lienApp.ts'
+import { EQUIPE, IDENTIFIANT, droitsHorsDuProfil, identifiants, identiteInstalleur, jeton, numeroDeBuild, pathAvecRsyncApple } from './livrer.ts'
 
 describe('la clé App Store Connect', () => {
   it('vient de l’environnement, sinon du fichier, sinon manque', () => {
@@ -47,5 +49,28 @@ describe('le PATH des constructions', () => {
     expect(pathAvecRsyncApple('/opt/homebrew/bin:/usr/bin:/bin', '/tmp/r')).toBe('/tmp/r:/opt/homebrew/bin:/usr/bin:/bin')
     expect(pathAvecRsyncApple('/tmp/r:/opt/homebrew/bin', '/tmp/r')).toBe('/tmp/r:/opt/homebrew/bin')
     expect(pathAvecRsyncApple(undefined, '/tmp/r')).toBe('/tmp/r')
+  })
+})
+
+describe('les droits de l’app et son profil', () => {
+  const profil = (...cles: string[]) => `<dict><key>Entitlements</key><dict>${cles.map((c) => `<key>${c}</key><array/>`).join('')}</dict></dict>`
+
+  it('dit les droits que le profil n’accorde pas, et eux seuls', () => {
+    const droits = profil('com.apple.security.app-sandbox', 'com.apple.developer.associated-domains', 'com.apple.developer.icloud-services')
+    expect(droitsHorsDuProfil(droits, profil('com.apple.developer.icloud-services'))).toEqual(['com.apple.developer.associated-domains'])
+    expect(droitsHorsDuProfil(droits, profil('com.apple.developer.icloud-services', 'com.apple.developer.associated-domains'))).toEqual([])
+    // Un profil illisible n'accorde rien.
+    expect(droitsHorsDuProfil(droits, '')).toHaveLength(2)
+  })
+
+  it('le serveur confie ses liens à l’app telle qu’elle est signée et livrée', () => {
+    expect(APP_APPLE).toBe(`${EQUIPE}.${IDENTIFIANT}`)
+  })
+
+  it('le Mac, l’iPhone et l’iPad demandent le même domaine : celui dont les liens https s’ouvrent dans l’app', () => {
+    for (const f of ['Notak.boutique.entitlements', 'gen/apple/notak-bureau_iOS/notak-bureau_iOS.entitlements']) {
+      const plist = readFileSync(new URL(`../apps/bureau/src-tauri/${f}`, import.meta.url), 'utf8')
+      expect(/<key>com\.apple\.developer\.associated-domains<\/key>\s*<array>\s*<string>([^<]*)<\/string>\s*<\/array>/.exec(plist)?.[1], f).toBe('applinks:notak.silak.fr')
+    }
   })
 })

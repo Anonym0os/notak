@@ -116,11 +116,12 @@ navigateur : c'est l'adresse de la page, `notak:` à la place de `https:`. `Info
 remet le lien à la coque (`RunEvent::Opened`), et `src/lien.rs` le relit sans lui faire confiance, puisque n'importe
 quelle page web peut en ouvrir un :
 
-- **cinq formes, et elles seules** : `notak://<serveur>/?dossier=<dossier>`, `…/?dossier=<dossier>&element=<élément>`,
-  `…/t/<toile>`, `…/` et `…/relier?source=…&cle=…&titre=…&retour=…` (le dossier d'une fiche, créé d'un clic) ; des
-  identifiants de Notak (`[A-Za-z0-9_-]`), ceux d'une fiche pour `/relier`, sans paramètre de plus. L'adresse où va la
-  fenêtre est reconstruite par la coque, rien du lien n'y passe tel quel. L'hôte se relit comme une adresse tapée
-  (`acces::normaliser`) : en `https`, sauf `localhost` ;
+- **six formes, et elles seules** : `notak://<serveur>/?dossier=<dossier>`, `…/?dossier=<dossier>&element=<élément>`,
+  `…/t/<toile>`, `…/t/<toile>/e/<élément>` (et `#<bloc>` pour un bloc d'un document), `…/` et
+  `…/relier?source=…&cle=…&titre=…&retour=…` (le dossier d'une fiche, créé d'un clic) ; des identifiants de Notak
+  (`[A-Za-z0-9_-]`), ceux d'une fiche pour `/relier`, sans paramètre de plus. L'adresse où va la fenêtre est reconstruite
+  par la coque, rien du lien n'y passe tel quel. L'hôte se relit comme une adresse tapée (`acces::normaliser`) : en
+  `https`, sauf `localhost` ;
 - **un serveur auquel Notak est relié** : le serveur retenu, ou celui où est la fenêtre. Pour un autre, une fenêtre le
   dit, et rien ne s'ouvre ; un lien ne choisit pas de serveur, et ne retient rien ;
 - **la fenêtre y va d'où qu'elle soit** : depuis les toiles d'ici, par une jonction ordinaire (vérification, page vide,
@@ -130,7 +131,29 @@ quelle page web peut en ouvrir un :
 - **trois liens en dix secondes au plus**.
 
 Chrome demande une fois s'il peut ouvrir Notak, c'est normal. Le schéma ne vaut que pour une app installée : `tauri dev`
-ne le reçoit pas. Sur iPhone et iPad, `notak://` ne sert encore qu'à revenir dans l'app depuis Safari (`Info.ios.plist`).
+ne le reçoit pas. Sur iPhone et iPad, le même lien suit le même chemin (`docs/IOS.md`).
+
+### L'adresse `https` d'une page, touchée dans Messages ou Mail (macOS, iPhone, iPad)
+
+Pour le serveur `notak.silak.fr`, l'adresse elle-même ouvre l'app : un « lien universel » d'Apple. Il en faut les deux
+moitiés, et le système vérifie qu'elles se répondent :
+
+- **l'app nomme le domaine** dans ses droits, `com.apple.developer.associated-domains` (`Notak.boutique.entitlements`
+  pour le Mac, `gen/apple` pour iOS), ce qui demande la capacité « Associated Domains » sur l'identifiant et un profil
+  fait après elle (`bun run livrer profil`) ;
+- **le serveur nomme l'app** dans `/.well-known/apple-app-site-association` (`apps/serveur/src/lienApp.ts`), avec les
+  seuls chemins à ouvrir : une toile, ce qu'on y ouvre en grand, un dossier. Tout serveur Notak sert ce fichier. Le
+  système le lit à l'installation de l'app et à ses mises à jour, par un relais d'Apple qui peut garder un temps la
+  réponse d'avant : **il est en ligne avant que l'app ne s'installe**, sinon les liens restent au navigateur jusqu'à la
+  lecture suivante.
+
+La coque relit cette adresse avec les règles de `notak://` (`src/lien.rs`), sans la bibliothèque entière ni `/relier`.
+Une adresse qu'elle n'ouvre pas (Notak n'est pas relié à ce serveur, une autre page) part dans le navigateur, sans un mot :
+c'est là qu'elle serait allée sans l'app.
+
+**Un serveur auto-hébergé** a un domaine que l'app ignore quand elle se construit : ses liens restent au navigateur, et la
+page y propose « Ouvrir dans l'application », par `notak://`, dans le menu du compte et sur l'écran de connexion
+(`apps/web/src/lienApp.ts`). Qui construit sa propre app ajoute son domaine aux deux fichiers de droits.
 
 ## Ce qui est réglé exprès
 

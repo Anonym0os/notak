@@ -26,6 +26,8 @@ afterEach(() => {
   delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
   delete (window as unknown as { __NOTAK_PLATEFORME__?: unknown }).__NOTAK_PLATEFORME__
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  history.replaceState(null, '', '/')
 })
 
 const dansLApp = () => {
@@ -55,6 +57,28 @@ describe('le menu du compte', () => {
       'AideRaccourcis clavier',
       'Se déconnecter',
     ])
+  })
+
+  it('dans le navigateur d’un Mac, d’un iPhone ou d’un iPad : la même page, dans l’application', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+    history.replaceState(null, '', '/t/abcdefgh')
+    await monter()
+    const versLApp = ligne(/Ouvrir dans l’application/)
+    expect(versLApp.textContent).toBe('Ouvrir dans l’applicationSi Notak est installé sur cet appareil')
+    expect(versLApp.getAttribute('href')).toBe(`notak://${location.host}/t/abcdefgh`)
+  })
+
+  it('ni sur une page que l’app n’ouvre pas, ni dans l’app elle-même', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+    history.replaceState(null, '', '/espace')
+    await monter()
+    expect(ligne(/Ouvrir dans l’application/)).toBeUndefined()
+    await act(async () => hote.querySelector<HTMLButtonElement>('.compte-nom')!.click())
+    dansLApp()
+    history.replaceState(null, '', '/t/abcdefgh')
+    await act(async () => hote.querySelector<HTMLButtonElement>('.compte-nom')!.click())
+    expect(ligne(/Changer de serveur/)).toBeDefined()
+    expect(ligne(/Ouvrir dans l’application/)).toBeUndefined()
   })
 
   it('dans l’app de bureau : changer de serveur, et les toiles de cet ordinateur, avant « Se déconnecter »', async () => {

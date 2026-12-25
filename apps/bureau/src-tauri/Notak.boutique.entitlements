@@ -7,7 +7,9 @@
     - les fichiers que la personne choisit (Enregistrer sous, ⌘S, Importer, un .notak ouvert du Finder) ;
     - le dossier Téléchargements, où vont les téléchargements de la page (src/telechargements.rs) ;
     - le micro, pour les notes audio (la phrase est dans Info.plist) ;
-    - le dossier iCloud de Notak, le même conteneur que sur l'iPhone et l'iPad (src/nuage.rs).
+    - le dossier iCloud de Notak, le même conteneur que sur l'iPhone et l'iPad (src/nuage.rs) ;
+    - le domaine des serveurs dont les liens https s'ouvrent dans l'app (src/lien.rs). Le serveur nomme l'app en retour
+      (apps/serveur/src/lienApp.ts) ; ceux dont l'app ne connaît pas le domaine passent par notak://.
   Le profil embarqué (`scripts/livrer.ts profil`) doit porter les mêmes ; l'équipe est Silak.
 -->
 <plist version="1.0">
@@ -26,6 +28,10 @@
 	<true/>
 	<key>com.apple.security.device.audio-input</key>
 	<true/>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:notak.silak.fr</string>
+	</array>
 	<key>com.apple.developer.icloud-container-identifiers</key>
 	<array>
 		<string>iCloud.app.notak.bureau</string>
