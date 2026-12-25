@@ -1445,6 +1445,14 @@
   z-index: 10;
 }
 
+/* Une ou deux phrases à lire : une colonne de texte, plutôt que la moitié de la toile que lui laisserait son centrage. */
+.notak-avis[data-long] {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(520px, calc(100% - 32px));
+  line-height: 1.45;
+}
+
 @keyframes notak-avis-entree {
   from {
     opacity: 0;
@@ -1479,6 +1487,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .notak-avis[data-long] {
+    width: auto;
+    max-width: none;
+    padding-block: 10px;
+    /* Plus haut, il couvre la bulle de découverte : elle ne se lit pas au travers. */
+    background: rgb(36 39 46);
+  }
+
+  .notak-avis[data-long] > span {
+    white-space: normal;
   }
 
   .notak-avis button {

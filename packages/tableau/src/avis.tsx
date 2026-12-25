@@ -13,9 +13,12 @@ export type Avis = {
   action?: { libelle: string; faire(): void }
   /** D'autres boutons, avant `action` (« Voir », puis « Annuler »). */
   actions?: { libelle: string; faire(): void }[]
+  /** Une ou deux phrases à lire, sans geste à défaire : l'avis reste plus longtemps, et passe à la ligne au téléphone. */
+  long?: boolean
 }
 
 const DUREE = 5000
+const DUREE_LONG = 12_000
 
 let courant: (Avis & { n: number }) | null = null
 let compte = 0
@@ -61,7 +64,7 @@ export function BandeauAvis({ enGrand = false }: { enGrand?: boolean } = {}) {
   useEffect(() => {
     if (!avis) return
     const n = avis.n
-    const minuteur = setTimeout(() => courant?.n === n && retirerAvis(), DUREE)
+    const minuteur = setTimeout(() => courant?.n === n && retirerAvis(), avis.long ? DUREE_LONG : DUREE)
     return () => clearTimeout(minuteur)
   }, [avis])
   if (!avis || (couverte && !enGrand)) return null
@@ -71,6 +74,7 @@ export function BandeauAvis({ enGrand = false }: { enGrand?: boolean } = {}) {
       role="status"
       key={avis.n}
       data-en-grand={enGrand || undefined}
+      data-long={avis.long || undefined}
       data-garder={enGrand || undefined}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}

@@ -157,3 +157,44 @@ describe('le fil d’une toile ouverte par son adresse (un lien, un rechargement
     partage.detruire()
   })
 })
+
+describe('une toile que le serveur refuse à ce compte', () => {
+  it('ramène à l’accueil, et dit pourquoi et à qui s’adresser, le temps de le lire', async () => {
+    vi.useFakeTimers()
+    try {
+      const prevenir: (() => void)[] = []
+      let refusee = false
+      const e = creerEspaceDistant({
+        racine: 'r',
+        utilisateur: { id: 'u1', nom: 'Samy', couleur: '#2f6feb' },
+        reseau: {
+          connecter: (id, _doc, surEtat) => {
+            prevenir.push(surEtat)
+            return { awareness: null, lectureSeule: () => false, refuse: () => refusee && id === 't', synchronise: () => false, detruire() {} }
+          },
+          declarer: async () => {},
+        },
+      })
+      const ecrits: Id[] = []
+      const adresse: Adresse = { lire: () => 't', ecrire: (id) => void ecrits.push(id), ecouter: () => () => {} }
+      await act(async () => racine.render(<EspaceNotak espace={e} adresse={adresse} />))
+      expect(hote.querySelector('.notak-avis')).toBeNull()
+      refusee = true
+      await act(async () => {
+        prevenir.forEach((f) => f())
+        await vi.advanceTimersByTimeAsync(50)
+      })
+      const avis = () => hote.querySelector<HTMLElement>('.notak-avis')
+      expect(avis()?.querySelector('span')?.textContent).toBe('Cette toile n’est pas partagée avec votre compte. Demandez l’accès à son propriétaire ou à la personne qui vous a transmis le lien.')
+      expect(avis()?.dataset.long).toBe('true')
+      expect(ecrits.at(-1)).toBe('r')
+      // Deux phrases ne se lisent pas en cinq secondes.
+      await act(async () => vi.advanceTimersByTimeAsync(8_000))
+      expect(avis()).not.toBeNull()
+      await act(async () => vi.advanceTimersByTimeAsync(5_000))
+      expect(avis()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

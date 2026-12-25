@@ -213,7 +213,7 @@ export const fr: Textes = {
   'rangement.copie': '{titre} (copie)',
 
   'espace.accueil': 'Mon espace',
-  'espace.accesRetire': 'Accès retiré',
+  'espace.pasPartagee': 'Cette toile n’est pas partagée avec votre compte. Demandez l’accès à son propriétaire ou à la personne qui vous a transmis le lien.',
   'espace.horsLigneGarde': 'Hors ligne : gardé sur cet appareil, envoyé au retour du réseau',
   'espace.toutSEnregistre': 'Tout s’enregistre tout seul',
   'espace.titreTableau': 'Titre de la toile',
@@ -2423,7 +2423,7 @@ export const en: Textes = {
   'rangement.copie': '{titre} (copy)',
 
   'espace.accueil': 'My space',
-  'espace.accesRetire': 'Access removed',
+  'espace.pasPartagee': 'This canvas isn’t shared with your account. Ask its owner, or whoever sent you the link, for access.',
   'espace.horsLigneGarde': 'Offline: kept on this device, sent when the network returns',
   'espace.toutSEnregistre': 'Everything saves itself',
   'espace.titreTableau': 'Canvas title',

@@ -486,11 +486,12 @@ export function EspaceNotak({
   // Le tableau regardé reste ouvert, avec ceux vers lesquels il renvoie.
   useEffect(() => espace.retenir?.(courant), [espace, courant])
 
-  // Un accès retiré ramène à l'accueil, une fois, avec un mot.
+  // Une toile que le serveur refuse ramène à l'accueil, une fois, avec un mot. Il ne dit pas si l'accès a été retiré ou
+  // n'a jamais été donné, ni même si la toile existe : la phrase vaut pour les trois, et n'apprend rien de la toile.
   const refuse = useSyncExternalStore(espace.ecouter, () => espace.refuse?.(courant) ?? false)
   useEffect(() => {
     if (!refuse || courant === racine) return
-    annoncer({ texte: t('espace.accesRetire') })
+    annoncer({ texte: t('espace.pasPartagee'), long: true })
     setParcours(parcoursDepart(racine))
   }, [refuse, courant, racine])
 
