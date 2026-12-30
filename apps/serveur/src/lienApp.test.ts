@@ -26,7 +26,7 @@ const correspond = (motif: string, texte: string) =>
 const ouverteParLApp = (adresse: string) => {
   const u = new URL(adresse, 'https://notak.exemple.fr')
   return ASSOCIATION.applinks.details[0].components.some(
-    (c) => correspond(c['/'], u.pathname) && Object.entries('?' in c ? c['?'] : {}).every(([nom, motif]) => correspond(motif, u.searchParams.get(nom) ?? '')),
+    (c) => correspond(c['/'], u.pathname) && ('#' in c ? correspond(c['#'], u.hash.slice(1)) : true) && Object.entries('?' in c ? c['?'] : {}).every(([nom, motif]) => correspond(motif, u.searchParams.get(nom) ?? '')),
   )
 }
 
@@ -44,8 +44,12 @@ describe('les liens confiés à l’app', () => {
     for (const a of ['/t/abcdefgh', '/t/abcdefgh/e/e1', '/t/abcdefgh/e/e1#bloc-7', '/?dossier=abcdefgh', '/?dossier=abcdefgh&element=e1']) expect(ouverteParLApp(a), a).toBe(true)
   })
 
-  it('ni la bibliothèque, ni une connexion, ni un visiteur, ni une invitation : ils restent au navigateur', () => {
-    for (const a of ['/', '/?dossier=', '/?invitation=abcdefgh', '/relier?source=crm&cle=c', '/bureau/autoriser?user_code=ABCDEFGH', '/p/abcdefghijklmnop', '/invitation#jeton', '/api/moi', '/api/auth/callback/google'])
+  it('un lien visiteur, une invitation à une toile ou à un espace, le dossier d’une fiche', () => {
+    for (const a of ['/p/abcdefghijklmnop', '/invitation#jeton', '/?invitation=abcdefgh', '/relier?source=crm&cle=c']) expect(ouverteParLApp(a), a).toBe(true)
+  })
+
+  it('ni la bibliothèque, ni une connexion, ni un nouveau mot de passe : ils restent au navigateur', () => {
+    for (const a of ['/', '/?dossier=', '/?reinitialisation=1&token=abcdefgh', '/invitation', '/relier', '/relier?source=crm', '/bureau/autoriser?user_code=ABCDEFGH', '/api/moi', '/api/auth/callback/google', '/api/public/abcdefghijklmnop'])
       expect(ouverteParLApp(a), a).toBe(false)
   })
 })

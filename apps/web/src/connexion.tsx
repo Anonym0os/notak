@@ -63,6 +63,7 @@ export function EcranConnexion({
   entete,
   email: emailPropose,
   notice,
+  invitation,
 }: {
   instance: Instance
   surConnexion(moi: Moi): void
@@ -72,6 +73,8 @@ export function EcranConnexion({
   email?: string
   /** Ce qu'il faut savoir en arrivant ici : la session a pris fin, ou la page où l'on revient après s'être connecté. */
   notice?: { texte: string; urgent?: boolean }
+  /** Le jeton de l'invitation à une toile qu'on vient d'ouvrir : l'app l'ouvre aussi. */
+  invitation?: string
 }) {
   const [reglages] = useState(lireReglages)
   const theme = themeEffectif(reglages.theme, useSystemeSombre())
@@ -101,8 +104,8 @@ export function EcranConnexion({
   // (`serveur/appareil.ts`). Google refuse les vues web intégrées, sur iOS comme ailleurs.
   const enApp = estServeurDansApp()
   const [parCode, setParCode] = useState(false)
-  // Arrivé par le lien d'une toile ou d'un dossier dans un navigateur où l'on n'est pas connecté : l'app l'est peut-être.
-  const [dansLApp] = useState(() => (location.pathname === '/' && !location.search ? null : lienPourLAppIci()))
+  // Arrivé par un lien dans un navigateur où l'on n'est pas connecté : l'app l'est peut-être.
+  const [dansLApp] = useState(() => lienPourLAppIci({ invitation: invitation ?? null }))
 
   useEffect(() => {
     void moyensConnexion().then((m) => {

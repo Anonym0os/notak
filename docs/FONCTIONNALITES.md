@@ -391,6 +391,7 @@ Le compte se refait par `bun scripts/avancement.ts`, qui réécrit ce tableau.
 | Activité récente du tableau | ✅ |  |
 | Commentaires, mentions, réactions | ✅ | Voir § 10 et § 11. |
 | Mise en valeur de ce qu'un autre vient de modifier | ✅ |  |
+| Chaque lien propose l'application | ✅ | Propre à Notak. Touché dans Messages ou Mail, le lien d'une toile, d'un dossier, d'un visiteur ou d'une invitation ouvre l'app (serveur nommé dans ses droits). Dans le navigateur d'un Mac, d'un iPhone ou d'un iPad, la page propose « Ouvrir dans l'application » (`apps/web/src/BandeauApp.tsx`), et où la télécharger si rien ne s'ouvre ; notak.app la propose aussi, sans promettre les toiles du navigateur. L'accord d'une connexion et un nouveau mot de passe restent au navigateur. |
 | Le dossier d'une fiche d'un autre outil (un CRM…) | ✅ | Propre à Notak, édition serveur : le bouton d'une fiche ouvre `/relier`, qui mène à son dossier ou propose de le créer, rangé dans celui de l'outil (un seul : jeté, il revient à sa place pour la fiche suivante, au lieu d'un second à côté ; et quand l'outil nomme l'espace de l'équipe après coup, les anciens dossiers restés vides y passent, l'ancien « Clients » à la corbeille) ; le dossier rappelle la fiche par un lien, et l'outil en lit le contenu depuis son origine déclarée (`NOTAK_RATTACHEMENTS`, docs/AUTO-HEBERGER.md). |
 
 ## 15. Habillage

@@ -7,9 +7,10 @@
  * ne connaît pas le domaine sert ce fichier sans effet : sa page propose « Ouvrir dans l'application », par `notak://`
  * (`apps/web/src/lienApp.ts`).
  *
- * Seulement ce que `apps/bureau/src-tauri/src/lien.rs` sait ouvrir : une toile (et ce qu'on y ouvre en grand), un
- * dossier. Ni la bibliothèque entière, ni `/relier`, ni l'accord d'une connexion (`/bureau/autoriser`, qui doit rester dans
- * le navigateur), ni un lien visiteur ou une invitation : ce qui n'est pas nommé reste au navigateur.
+ * Seulement ce que `apps/bureau/src-tauri/src/lien.rs` sait ouvrir, et chaque lien que Notak donne : une toile (et ce
+ * qu'on y ouvre en grand), un dossier, un lien visiteur, une invitation, le dossier d'une fiche. Ni la bibliothèque
+ * entière, ni l'accord d'une connexion (`/bureau/autoriser`, qui doit rester dans le navigateur), ni un nouveau mot de
+ * passe : ce qui n'est pas nommé reste au navigateur. Une app qui n'est pas reliée à ce serveur lui rend aussi le lien.
  */
 export const CHEMIN_ASSOCIATION = '/.well-known/apple-app-site-association'
 
@@ -24,6 +25,10 @@ export const ASSOCIATION = {
         components: [
           { '/': '/t/*', comment: 'Une toile, et ce qu’on y ouvre en grand' },
           { '/': '/', '?': { dossier: '?*' }, comment: 'Un dossier de la bibliothèque, et ce qu’il range' },
+          { '/': '/p/*', comment: 'Une toile publiée, par un lien visiteur' },
+          { '/': '/invitation', '#': '?*', comment: 'Une invitation à une toile' },
+          { '/': '/', '?': { invitation: '?*' }, comment: 'Une invitation à un espace' },
+          { '/': '/relier', '?': { source: '?*', cle: '?*' }, comment: 'Le dossier de la fiche d’un autre outil' },
         ],
       },
     ],

@@ -35,6 +35,7 @@ import { type BilanImport, importerFichiers } from '../importation'
 import { BibliothequeApp } from '../local/BibliothequeApp'
 import { cheminDansLAppareil } from '../local/bibliotheque'
 import { initialiserSynchro } from '../local/synchro'
+import { BandeauApp } from '../BandeauApp'
 import { useBandeau } from '../bandeaux'
 
 /**
@@ -317,6 +318,7 @@ function Espace({ el }: { el: EspaceLocal }) {
       )}
       <BandeauMiseAJour />
       <BandeauNouvelleVersion />
+      <BandeauApp local />
       <DialogueExport />
       {estBureau() && <DialogueAcces />}
       {alerte && (

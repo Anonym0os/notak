@@ -184,7 +184,7 @@ function Lecture({ jeton, initial, relire }: { jeton: string; initial: TableauPu
 
   return (
     <div className="public">
-      <header className="public-entete">
+      <header className="public-entete" data-tauri-drag-region="deep">
         {/* « Lecture seule » : la toile le dit déjà, dans son coin. */}
         <strong className="notak-ilot public-titre">{vue.titre || t('commun.sansTitre')}</strong>
         <Visiteur

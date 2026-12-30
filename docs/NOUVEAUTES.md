@@ -98,8 +98,9 @@ fil des changements ; `bun run nouvelle-version x.y.z` en fait la section de la 
   10 par message, dit avant l'envoi.
 - **On peut écrire à l'agent pendant qu'il travaille** : le message attend « en attente » et part à la fin du tour.
   « Plus tôt » déplie les parties précédentes de la conversation, chacune résumée.
-- **Le lien d'une toile ou d'un dossier s'ouvre dans l'app**, sur Mac, iPhone et iPad, quand on le touche dans Messages, Mail
-  ou ailleurs (serveur notak.silak.fr). Pour un autre serveur, la page propose « Ouvrir dans l'application ».
+- **Chaque lien de Notak s'ouvre dans l'app**, sur Mac, iPhone et iPad, quand on le touche dans Messages, Mail ou ailleurs
+  (serveur notak.silak.fr) : une toile, un dossier, un lien visiteur, une invitation. Dans le navigateur, la page propose
+  « Ouvrir dans l'application », pour chaque serveur, et dit où la télécharger si elle n'est pas installée.
 - **Sur iPhone et iPad, changer de serveur ou en oublier un** n'arrête plus l'app.
 - **Le lien d'une toile ou d'un dossier qui ne vous est pas partagé le dit**, et à qui demander l'accès, au lieu
   d'annoncer un « Accès retiré » ou un dossier vide.

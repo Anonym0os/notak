@@ -3126,7 +3126,7 @@ html[data-bureau]:not([data-plein-ecran]) .app-page {
 .public-entete {
   position: absolute;
   z-index: 5;
-  top: 16px;
+  top: calc(16px + var(--notak-zone-haut, 0px));
   right: 16px;
   left: 16px;
   display: flex;
@@ -3140,8 +3140,19 @@ html[data-bureau]:not([data-plein-ecran]) .app-page {
   pointer-events: auto;
 }
 
+/* Un lien visiteur s'ouvre aussi dans l'app de bureau : après les boutons de la fenêtre, et l'en-tête la déplace, comme
+   celui d'une toile (toile.css, `.notak-entete`). */
+html[data-bureau] .public-entete {
+  pointer-events: auto;
+}
+
+html[data-bureau]:not([data-plein-ecran]) .public-entete {
+  left: 96px;
+}
+
 .public-entete .notak-ilot.public-titre {
   display: block;
+  align-content: center;
   overflow: hidden;
   min-width: 0;
   padding: 0 16px;
@@ -3277,7 +3288,7 @@ html[data-bureau]:not([data-plein-ecran]) .app-page {
   display: flex;
   flex: none;
   justify-content: center;
-  padding: 6px 16px;
+  padding: 6px 16px calc(6px + var(--notak-zone-bas, 0px));
   font-size: 11px;
 }
 
@@ -3435,7 +3446,7 @@ html[data-bureau]:not([data-plein-ecran]) .app-page {
   }
 
   .public-entete {
-    top: 12px;
+    top: calc(12px + var(--notak-zone-haut, 0px));
     right: 16px;
     left: 16px;
     flex-wrap: wrap;
@@ -6111,6 +6122,42 @@ button.biblio-arbre-chevron:hover {
   row-gap: 6px;
   max-width: min(640px, calc(100vw - 32px));
   border-radius: 20px;
+}
+
+/* « Ouvrir dans l'application » : la phrase et ses boutons passent à la ligne sur un téléphone. */
+.bandeau.bandeau-app {
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 6px;
+  border-radius: 20px;
+}
+
+/* La phrase sur sa ligne, les deux gestes dessous. */
+.bandeau-app > span {
+  flex: 1 0 100%;
+  text-align: center;
+}
+
+@media (max-width: 599px) {
+  .bandeau.bandeau-app {
+    width: calc(100vw - 32px);
+    padding: 12px;
+  }
+}
+
+/* Sur une seule ligne dès que la colonne de la bibliothèque n'en est pas recouverte. */
+@media (min-width: 1440px) {
+  .bandeau.bandeau-app {
+    width: max-content;
+  }
+
+  .bandeau-app > span {
+    flex: none;
+  }
+}
+
+.bandeau-app a.bouton {
+  text-decoration: none;
 }
 
 .maj-notes {

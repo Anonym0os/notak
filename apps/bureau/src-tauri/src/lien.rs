@@ -6,6 +6,9 @@
 /// - `notak://notak.exemple.fr/t/<toile>` : une toile ;
 /// - `notak://notak.exemple.fr/t/<toile>/e/<élément>` : ce qu'on y ouvre en grand (un document, une carte mentale), et
 ///   `#<bloc>` pour un bloc du document ;
+/// - `notak://notak.exemple.fr/p/<jeton>` : une toile publiée, telle qu'un visiteur la voit ;
+/// - `notak://notak.exemple.fr/invitation#<jeton>` et `…/?invitation=<id>` : une invitation à une toile, à un espace, que
+///   la page n'accepte que sur un geste (à une toile) ou pour le compte connecté (à un espace) ;
 /// - `notak://notak.exemple.fr/` : la bibliothèque ;
 /// - `notak://notak.exemple.fr/relier?source=…&cle=…&titre=…&retour=…` : le dossier de la fiche d'un autre outil, à
 ///   créer d'un clic s'il n'existe pas encore.
@@ -13,7 +16,7 @@
 /// L'adresse `https` elle-même, touchée dans Messages ou Mail, arrive ici aussi : un lien universel, pour les serveurs que
 /// l'app nomme dans ses droits (`com.apple.developer.associated-domains`) et qui la nomment en retour
 /// (`/.well-known/apple-app-site-association`, `apps/serveur/src/lienApp.ts`). Elle suit les mêmes règles, sans la
-/// bibliothèque ni `/relier`. Celle que Notak n'ouvre pas (un serveur auquel il n'est pas relié, une autre page) repart
+/// bibliothèque entière. Celle que Notak n'ouvre pas (un serveur auquel il n'est pas relié, une autre page) repart
 /// dans le navigateur (`Suite::Navigateur`), où elle serait allée sans l'app.
 ///
 /// Le système le remet à la coque (`RunEvent::Opened` : `Info.plist` déclare le schéma sur le Mac, `Info.ios.plist` sur
@@ -23,6 +26,8 @@
 ///   reconstruite ici, rien du lien n'y passe tel quel. Un lien qui n'a pas cette forme ne mène nulle part.
 /// - **Seulement un serveur auquel Notak est relié** : le serveur retenu, ou celui où est la fenêtre. Pour un autre,
 ///   Notak le dit, et n'ouvre rien d'autre : un lien ne choisit pas de serveur à la place de la personne.
+/// - **Un secret ne s'écrit nulle part** : le jeton d'un lien visiteur ou d'une invitation ne va qu'à la page de ce
+///   serveur, jamais dans un journal.
 /// - **Pas plus de trois en dix secondes** : une page qui s'emballe ne fait pas valser la fenêtre.
 ///
 /// `notak://` seul et `notak://autorise` ne mènent à aucune page : ils ramènent Notak au premier plan, sans rien dire
@@ -57,13 +62,50 @@ fn element(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// Le secret d'un lien visiteur (`JETON_PUBLIC`, même fichier).
+fn visiteur(jeton: &str) -> bool {
+    jeton.len() >= 16 && tableau(jeton)
+}
+
+/// Le secret d'une invitation à une toile (`JETON`, `apps/web/src/Invitation.tsx`).
+fn invitation(jeton: &str) -> bool {
+    jeton.len() >= 40 && tableau(jeton)
+}
+
+/// La clé d'une fiche dans son outil (`CLE_FICHE`, `apps/serveur/src/rattachements.ts`).
+fn fiche(cle: &str) -> bool {
+    (1..=128).contains(&cle.len())
+        && cle.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && cle.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'.' | b'_' | b'-'))
+}
+
+/// Le titre d'un dossier de fiche.
+fn titre_permis(titre: &str) -> bool {
+    titre.chars().count() <= 200 && !titre.chars().any(char::is_control)
+}
+
+/// Autant de fiches liées, au plus (`DANS_MAX`, même fichier).
+const DANS_MAX: usize = 20;
+
 /// Les paramètres de `/relier` (`apps/web/src/serveur/Relier.tsx`) : la source et la fiche, obligatoires, aux formes
 /// qu'en accepte le serveur (`NOM_SOURCE`, `CLE_FICHE` d'`apps/serveur/src/rattachements.ts`) ; le titre du dossier et
-/// l'adresse de retour à la fiche, facultatifs, une fois chacun. La page ne crée rien sans un clic, et le serveur
-/// refuse un retour qui n'est pas chez l'outil : ils passent tels quels, bornés. Rend la requête, réécrite.
+/// l'adresse de retour à la fiche, facultatifs, une fois chacun ; les fiches sous lesquelles la ranger (`dans`), une
+/// chacune, vingt au plus : sa clé, puis, après une espace, le titre de son dossier. La page ne crée aucun dossier sans un
+/// clic, et le serveur refuse un retour qui n'est pas chez l'outil : ils passent tels quels, bornés. Rend la requête,
+/// réécrite.
 fn relier(parametres: &[(String, String)]) -> Option<String> {
     let (mut source, mut cle, mut titre, mut retour) = (None, None, None, None);
+    let mut dans = Vec::new();
     for (k, v) in parametres {
+        if k == "dans" {
+            // Un `dans=` vide dit « plus aucune ».
+            let (fiche_liee, son_titre) = v.trim().split_once(' ').unwrap_or((v.trim(), ""));
+            if dans.len() == DANS_MAX || !(v.trim().is_empty() || fiche(fiche_liee) && titre_permis(son_titre)) {
+                return None;
+            }
+            dans.push(v.trim());
+            continue;
+        }
         let place = match k.as_str() {
             "source" => &mut source,
             "cle" => &mut cle,
@@ -80,15 +122,11 @@ fn relier(parametres: &[(String, String)]) -> Option<String> {
             && s.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
             && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     })?;
-    let cle = cle.filter(|c| {
-        (1..=128).contains(&c.len())
-            && c.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
-            && c.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'.' | b'_' | b'-'))
-    })?;
+    let cle = cle.filter(|c| fiche(c))?;
     let mut q = url::form_urlencoded::Serializer::new(String::new());
     q.append_pair("source", source).append_pair("cle", cle);
     if let Some(t) = titre {
-        if t.chars().count() > 200 || t.chars().any(char::is_control) {
+        if !titre_permis(t) {
             return None;
         }
         q.append_pair("titre", t);
@@ -96,6 +134,9 @@ fn relier(parametres: &[(String, String)]) -> Option<String> {
     if let Some(r) = retour {
         let lu = Url::parse(r).ok().filter(|u| r.len() <= 2000 && u.scheme() == "https" && u.username().is_empty() && u.password().is_none())?;
         q.append_pair("retour", lu.as_str());
+    }
+    for d in dans {
+        q.append_pair("dans", d);
     }
     Some(q.finish())
 }
@@ -143,8 +184,8 @@ pub fn lire(url: &Url) -> Option<Lien> {
             parametres.push((cle.into_owned(), valeur.into_owned()));
         }
     }
-    // Un fragment ne se lit que d'un document ouvert en grand, plus bas : le bloc où aller.
-    if url.fragment().is_some() && !url.path().starts_with("/t/") {
+    // Un fragment ne se lit que d'un document ouvert en grand (le bloc où aller) et d'une invitation (son secret), plus bas.
+    if url.fragment().is_some() && !url.path().starts_with("/t/") && url.path() != "/invitation" {
         return None;
     }
     match url.path() {
@@ -155,16 +196,31 @@ pub fn lire(url: &Url) -> Option<Lien> {
             [(d, dossier), (e, el)] if d == "dossier" && e == "element" && tableau(dossier) && element(el) => {
                 vers.set_query(Some(&format!("dossier={dossier}&element={el}")))
             }
+            // L'invitation à un espace, du courriel.
+            [(i, id)] if i == "invitation" && tableau(id) => vers.set_query(Some(&format!("invitation={id}"))),
             _ => return None,
         },
-        "/relier" if !universel(url) => {
+        "/relier" => {
             let q = relier(&parametres)?;
             vers.set_path("/relier");
             vers.set_query(Some(&q));
         }
+        // Le secret d'une invitation voyage après `#` : il n'arrive au serveur que par la page qui le lit.
+        "/invitation" if url.query().is_none() => {
+            let jeton = url.fragment().filter(|j| invitation(j))?;
+            vers.set_path("/invitation");
+            vers.set_fragment(Some(jeton));
+        }
         chemin => {
             if url.query().is_some() {
                 return None;
+            }
+            if let Some(jeton) = chemin.strip_prefix("/p/") {
+                if !visiteur(jeton) {
+                    return None;
+                }
+                vers.set_path(&format!("/p/{jeton}"));
+                return Some(Lien { origine, vers });
             }
             let reste = chemin.strip_prefix("/t/")?;
             match reste.split_once("/e/") {
@@ -264,14 +320,14 @@ fn au_navigateur(app: &AppHandle, url: &Url) {
     let ouvert = match navigateur() {
         Some(n) => app.opener().open_url(url.as_str(), Some(n)),
         None => {
-            eprintln!("Notak : aucun navigateur à qui rendre {url}");
+            eprintln!("Notak : aucun navigateur à qui rendre un lien de {}", hote_de(url.as_str()));
             return;
         }
     };
     #[cfg(not(target_os = "macos"))]
     let ouvert = app.opener().open_url(url.as_str(), None::<&str>);
     if let Err(e) = ouvert {
-        eprintln!("Notak : impossible de rendre {url} au navigateur ({e})");
+        eprintln!("Notak : impossible de rendre un lien de {} au navigateur ({e})", hote_de(url.as_str()));
     }
 }
 
@@ -407,15 +463,45 @@ mod essais {
     }
 
     #[test]
+    fn un_lien_visiteur_et_une_invitation_s_ouvrent_avec_leur_seul_secret() {
+        let (jeton, publie) = ("k".repeat(43), "Abc_123-xyz_4567890Q");
+        for schema in ["notak", "https"] {
+            for suite in [format!("/p/{publie}"), format!("/invitation#{jeton}"), "/?invitation=abcdefgh".to_string()] {
+                assert_eq!(
+                    lu(&format!("{schema}://notak.exemple.fr{suite}")),
+                    Some(("https://notak.exemple.fr".into(), format!("https://notak.exemple.fr{suite}"))),
+                    "{schema} {suite}"
+                );
+            }
+            for suite in [
+                "/p/".to_string(),
+                "/p/court".to_string(),
+                format!("/p/{publie}/plus"),
+                format!("/p/{publie}?x=1"),
+                format!("/p/{publie}#x"),
+                "/p/%2E%2E%2Fapi%2Fmoi%2Fmoi".to_string(),
+                format!("/p/{}", "k".repeat(65)),
+                "/invitation".to_string(),
+                "/invitation#court".to_string(),
+                format!("/invitation?x=1#{jeton}"),
+                format!("/invitation/plus#{jeton}"),
+                format!("/invitation#{jeton}%20"),
+                "/?invitation=court".to_string(),
+                "/?invitation=abcdefgh&dossier=abcdefgh".to_string(),
+                "/?invitation=abcdefgh#x".to_string(),
+            ] {
+                assert_eq!(lu(&format!("{schema}://notak.exemple.fr{suite}")), None, "{schema} {suite}");
+            }
+        }
+    }
+
+    #[test]
     fn une_adresse_https_d_une_autre_page_ne_s_ouvre_pas_ici() {
         for adresse in [
-            // La bibliothèque, le dossier d'une fiche, l'accord d'une connexion, un lien visiteur, une invitation.
+            // La bibliothèque, l'accord d'une connexion, les réglages d'un espace.
             "https://notak.exemple.fr/",
-            "https://notak.exemple.fr/relier?source=crm&cle=societe:42",
             "https://notak.exemple.fr/bureau/autoriser?user_code=ABCDEFGH",
-            "https://notak.exemple.fr/p/abcdefghijklmnop",
-            "https://notak.exemple.fr/invitation#abcdefghijklmnop",
-            "https://notak.exemple.fr/?invitation=abcdefgh",
+            "https://notak.exemple.fr/espace?espace=abcdefgh",
             "https://notak.exemple.fr/api/moi",
             // Les mêmes garde-fous que pour `notak://`.
             "https://moi:secret@notak.exemple.fr/t/abcdefgh",
@@ -443,7 +529,7 @@ mod essais {
             assert!(matches!(suite(adresse), Suite::Ouvrir(l) if l.vers.as_str() == "https://notak.exemple.fr/t/abcdefgh"), "{adresse}");
         }
         // Un autre serveur, un autre port, une page que Notak n'ouvre pas : le navigateur, sans un mot.
-        for adresse in ["https://ailleurs.fr/t/abcdefgh", "https://notak.exemple.fr:8443/t/abcdefgh", "https://notak.exemple.fr/p/abcdefghijklmnop"] {
+        for adresse in ["https://ailleurs.fr/t/abcdefgh", "https://notak.exemple.fr:8443/t/abcdefgh", "https://ailleurs.fr/p/abcdefghijklmnop", "https://notak.exemple.fr/bureau/autoriser"] {
             assert_eq!(suite(adresse), Suite::Navigateur, "{adresse}");
         }
         // Un lien `notak://` n'a pas d'autre endroit où aller : Notak dit pourquoi.
@@ -458,8 +544,18 @@ mod essais {
             lu("notak://notak.exemple.fr/relier?source=crm&cle=societe:01a1-2b&titre=OPTIQUE%20MAUCORT&retour=https%3A%2F%2Fcrm.exemple.fr%2Fcrm%2Fsocietes%2F01a1"),
             Some((o(), "https://notak.exemple.fr/relier?source=crm&cle=societe%3A01a1-2b&titre=OPTIQUE+MAUCORT&retour=https%3A%2F%2Fcrm.exemple.fr%2Fcrm%2Fsocietes%2F01a1".into()))
         );
-        assert_eq!(lu("notak://notak.exemple.fr/relier?source=crm&cle=societe:42"), Some((o(), "https://notak.exemple.fr/relier?source=crm&cle=societe%3A42".into())));
+        for schema in ["notak", "https"] {
+            assert_eq!(lu(&format!("{schema}://notak.exemple.fr/relier?source=crm&cle=societe:42")), Some((o(), "https://notak.exemple.fr/relier?source=crm&cle=societe%3A42".into())));
+        }
+        assert_eq!(
+            lu("notak://notak.exemple.fr/relier?source=crm&cle=projet:7&dans=societe:12%20Dupont%20SARL&dans=etablissement:4"),
+            Some((o(), "https://notak.exemple.fr/relier?source=crm&cle=projet%3A7&dans=societe%3A12+Dupont+SARL&dans=etablissement%3A4".into()))
+        );
+        assert_eq!(lu("notak://notak.exemple.fr/relier?source=crm&cle=projet:7&dans="), Some((o(), "https://notak.exemple.fr/relier?source=crm&cle=projet%3A7&dans=".into())));
+        assert_eq!(lu(&format!("notak://notak.exemple.fr/relier?source=crm&cle=projet:7{}", "&dans=a:1".repeat(21))), None);
         for adresse in [
+            "notak://notak.exemple.fr/relier?source=crm&cle=projet:7&dans=societe/12",
+            "notak://notak.exemple.fr/relier?source=crm&cle=projet:7&dans=societe:12%20a%0Ab",
             "notak://notak.exemple.fr/relier",
             "notak://notak.exemple.fr/relier?source=crm",
             "notak://notak.exemple.fr/relier?cle=societe:42",

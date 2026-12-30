@@ -64,10 +64,10 @@ describe('l’écran de connexion', () => {
     expect(document.getElementById(lien.getAttribute('aria-describedby')!)?.textContent).toBe('Si Notak est installé sur cet appareil')
   })
 
-  it('sans lien suivi, ou ailleurs que sur un appareil d’Apple, l’écran n’en parle pas', async () => {
+  it('l’adresse du serveur aussi, sur un Mac ; ailleurs que sur un appareil d’Apple, l’écran n’en parle pas', async () => {
     const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
     await monter()
-    expect(hote.querySelector('a[href^="notak:"]')).toBeNull()
+    expect(hote.querySelector('a[href^="notak:"]')?.getAttribute('href')).toBe(`notak://${location.host}/`)
     act(() => racine.unmount())
     racine = createRoot(hote)
     agent.mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')

@@ -81,6 +81,7 @@ import { adressePour } from '../adresse'
 import { allerA, useChemin } from '../chemin'
 import { retenirAdresseDuServeur } from '../naviguer'
 import { adresseDuDossier } from '../bibliotheque/modele'
+import { BandeauApp } from '../BandeauApp'
 import { useBandeau } from '../bandeaux'
 
 /**
@@ -177,6 +178,7 @@ function ConnexionInvitee({ jeton, instance, surConnexion }: { jeton: string; in
     <EcranConnexion
       instance={instance}
       surConnexion={surConnexion}
+      invitation={jeton}
       entete={<ApercuInvitation invitation={invitation} />}
       {...(typeof invitation === 'string' ? {} : { email: invitation.email })}
     />
@@ -187,6 +189,15 @@ function Application() {
   const [etat, setEtat] = useState<Etat>({ type: 'chargement' })
   // Une invitation à une toile (`/invitation#<jeton>`), lue une fois : elle attend qu'on se connecte, puis qu'on l'accepte.
   const [invitation] = useState(jetonInvitation)
+  // Une autre invitation, ouverte dans l'app alors que la page en montre déjà une : seul le fragment change, et la page
+  // ne se recharge pas d'elle-même.
+  useEffect(() => {
+    const relire = () => {
+      if (location.pathname === '/invitation' && location.hash) location.reload()
+    }
+    window.addEventListener('hashchange', relire)
+    return () => window.removeEventListener('hashchange', relire)
+  }, [])
   // Lue une fois : le nom, les inscriptions et les thèmes ne changent qu'au redémarrage du serveur.
   const [instance, setInstance] = useState<Instance | null>(null)
   useEffect(() => void lireInstance().then(setInstance), [])
@@ -290,7 +301,14 @@ function Application() {
       <EcranConnexion instance={instance} surConnexion={surConnexion} {...(notice ? { notice } : {})} />
     )
   }
-  if (invitation) return <PageInvitation jeton={invitation} moi={etat.moi} />
+  if (invitation) {
+    return (
+      <>
+        <PageInvitation jeton={invitation} moi={etat.moi} />
+        <BandeauApp invitation={invitation} />
+      </>
+    )
+  }
   // Trois pages légères, sans la toile : le partage vers Notak, la note rapide du téléphone, et les jetons pour envoyer d'ailleurs.
   const proprietes = {
     moi: etat.moi,
@@ -315,6 +333,8 @@ function Application() {
   return (
     <>
       {page}
+      {/* Dans le navigateur, chaque page où mène un lien propose l'app. */}
+      <BandeauApp />
       {/* Au-dessus des pages : l'état d'une copie remise à plus tard ne se perd pas quand on change de page. */}
       <FichiersOuverts espace={espacePour(etat.moi)} racine={etat.moi.racine} fichiers={fichiers} ouvrir={(id) => allerA(`/t/${encodeURIComponent(id)}`)} />
       {/* L'agent d'un outil rattaché, de même : sa conversation suit la personne de la bibliothèque à une toile, et l'agent
@@ -552,5 +572,14 @@ if (publie && estServeurDansApp()) {
 brancherSignaler()
 
 createRoot(document.getElementById('racine')!).render(
-  <StrictMode>{publie ? <PagePublique jeton={publie[1]!} /> : <Application />}</StrictMode>,
+  <StrictMode>
+    {publie ? (
+      <>
+        <PagePublique jeton={publie[1]!} />
+        <BandeauApp />
+      </>
+    ) : (
+      <Application />
+    )}
+  </StrictMode>,
 )
