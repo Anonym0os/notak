@@ -358,6 +358,7 @@ function Accueil({ moi, instance, changerMoi, deconnexion }: ProprietesEcran) {
         {(fenetres) => (
           <PageBibliotheque
             espace={espace}
+            services={services}
             fenetres={fenetres}
             decouvrir={() => poserLeGuideServeur(espace)}
             partage={(tableau, fermer) => <PartageEnFenetre tableau={tableau} moi={moi} fermer={fermer} />}

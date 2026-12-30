@@ -17,8 +17,10 @@ import {
   FeuilleBas,
   langue,
   ModaleFichier,
+  ModaleFichierRange,
   quandPretes,
   type ResultatRecherche,
+  type Services,
   resumesDuTableau,
 } from '@notak/tableau'
 import { FilDAriane, type GenreNiveau, usePlaceDuFil } from '@notak/tableau'
@@ -310,8 +312,8 @@ function ecrireTri(tri: Tri) {
   }
 }
 
-/** Ce que la page demande à l'espace : de quoi lire l'accueil, créer, ranger, et dire où est ce qu'on ouvre. */
-type EspaceBibliotheque = EspaceRangement & Pick<EspaceNavigable, 'poserChemin'>
+/** Ce que la page demande à l'espace : de quoi lire l'accueil, créer, ranger, dire où est ce qu'on ouvre, et annoter un PDF rangé. */
+type EspaceBibliotheque = EspaceRangement & Pick<EspaceNavigable, 'poserChemin' | 'droits' | 'presence' | 'retenir'>
 
 /** Une fenêtre ouverte par-dessus la page. */
 type Fenetre =
@@ -448,6 +450,7 @@ function BibliothequeBureau({
   bienvenue,
   chercherContenu = rechercherPartout,
   racine: racineDonnee,
+  services,
 }: {
   charger?: () => Promise<EntreeBibliotheque[]>
   /** La toile d'accueil qui tient la racine, où la bibliothèque s'ouvre ; par défaut, celle de l'espace. */
@@ -467,6 +470,8 @@ function BibliothequeBureau({
   /** Il n'y a encore rien, et l'app attend la première lecture d'iCloud avant de proposer de créer. */
   attente?: boolean
   espace?: EspaceBibliotheque
+  /** Ce que l'application prête à une toile, pour le fichier ouvert seul : où l'enregistrer, avec quoi l'ouvrir. */
+  services?: Services
   fenetres?: FenetresNotak
   /** Les notifications et le compte, que l'application prête à la barre. */
   compte?: ReactNode
@@ -1000,7 +1005,7 @@ function BibliothequeBureau({
     afficherDansSaToile(e, e.tableau)
   }
   /** La photo ou le fichier qu'un dossier range, ouvert seul dans la fenêtre des fichiers. */
-  const [seul, setSeul] = useState<{ contenu: Fichier; adresse: string } | null>(null)
+  const [seul, setSeul] = useState<{ contenu: Fichier; adresse: string; tableau: string; element: string | null } | null>(null)
   /** Les dossiers dont on vient de ranger les restes : la ligne s'en va sans attendre que le serveur relise leur toile. */
   const [restesRanges, setRestesRanges] = useState<ReadonlySet<string>>(new Set())
   const ouvrirSeul = (e: EntreeBibliotheque) => {
@@ -1016,7 +1021,7 @@ function BibliothequeBureau({
     vignettes.adresse(contenu.fichier).then(
       (adresse) => {
         if (!montee.current) return
-        if (adresse) setSeul({ contenu, adresse })
+        if (adresse) setSeul({ contenu, adresse, tableau: e.tableau, element: e.element })
         else annoncer({ texte: t('commun.echec') })
       },
       () => annoncer({ texte: t('commun.echec') }),
@@ -2150,7 +2155,12 @@ function BibliothequeBureau({
       )}
       {fenetre?.type === 'confirmer' && <Confirmation titre={fenetre.titre} lignes={fenetre.lignes} oui={t('biblio.confirmer.oui')} repondre={fenetre.repondre} />}
       {fenetre?.type === 'partage' && partage?.(fenetre.tableau, () => setFenetre(null))}
-      {seul && <ModaleFichier contenu={seul.contenu} adresse={seul.adresse} fermer={() => setSeul(null)} />}
+      {seul &&
+        (espace && seul.element !== null ? (
+          <ModaleFichierRange espace={espace} tableau={seul.tableau} element={seul.element} contenu={seul.contenu} adresse={seul.adresse} {...(services ? { services } : {})} fermer={() => setSeul(null)} />
+        ) : (
+          <ModaleFichier contenu={seul.contenu} adresse={seul.adresse} fermer={() => setSeul(null)} />
+        ))}
       <BandeauAvis />
     </>
   )

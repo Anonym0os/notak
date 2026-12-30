@@ -1,9 +1,10 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { optionsDocument } from '../../../packages/tableau/src/elements/fichier/pdf/ressources'
-import { DOSSIERS_PDF, fichierDeLAdresse, fichiersPdf, racinePdfjs, ressourcesPdf } from './plugin'
+import { ALPHABETS, GRAISSES } from '../../../packages/tableau/src/elements/fichier/pdf/correction/polices'
+import { ALPHABETS_PDF, DOSSIERS_PDF, POLICES_PDF, fichierDeLAdresse, fichiersPdf, policesPdf, racinePdfjs, ressourcesPdf } from './plugin'
 
 const racine = racinePdfjs()
 
@@ -14,7 +15,18 @@ describe('les ressources de pdf.js que l’application sert', () => {
     expect(fichiers.some((f) => f.chemin === 'pdfjs/standard_fonts/FoxitDingbats.pfb')).toBe(true)
     expect(fichiers.some((f) => f.chemin === 'pdfjs/wasm/openjpeg.wasm')).toBe(true)
     expect(fichiers.some((f) => f.chemin === 'pdfjs/wasm/openjpeg_nowasm_fallback.js')).toBe(true)
-    expect(new Set(fichiers.map((f) => f.chemin.split('/')[1]))).toEqual(new Set(DOSSIERS_PDF))
+    expect(new Set(fichiers.map((f) => f.chemin.split('/')[1]))).toEqual(new Set([...DOSSIERS_PDF, 'polices']))
+  })
+
+  it('et les polices de secours des corrections, celles que le moteur demande, toutes sur le disque', () => {
+    expect(POLICES_PDF).toEqual(GRAISSES)
+    expect(ALPHABETS_PDF).toEqual(ALPHABETS)
+    const polices = policesPdf()
+    expect(polices.length).toBeGreaterThan(50)
+    expect(polices.filter((p) => !existsSync(p.source))).toEqual([])
+    expect(fichierDeLAdresse('/pdfjs/polices/inter-latin-600-italic.woff')).toMatch(/inter-latin-600-italic\.woff$/)
+    expect(fichierDeLAdresse('/pdfjs/polices/inter-greek-600-italic.woff')).toBeNull()
+    expect(fichierDeLAdresse('/pdfjs/polices/../cmaps/78-H.bcmap')).toBeNull()
   })
 
   it('le repli JavaScript se sert comme un module, le wasm comme du wasm', () => {

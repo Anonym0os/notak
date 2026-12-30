@@ -1,4 +1,4 @@
-import { FeuilleBas, type FenetresNotak, HoteNotak, type Id } from '@notak/tableau'
+import { FeuilleBas, type FenetresNotak, HoteNotak, type Id, type Services } from '@notak/tableau'
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { type Bienvenue, PageBibliotheque } from '../Bibliotheque'
 import { peutJoindreUnServeur } from '../bureau'
@@ -39,6 +39,8 @@ function useAttenteNuage(): boolean {
  */
 export function BibliothequeApp(proprietes: {
   el: EspaceLocal
+  /** Ce que l'app prête à une toile, pour le fichier qu'un dossier range, ouvert seul. */
+  services?: Services
   importer(fichiers: File[], dans: Id): Promise<BilanImport>
   /** La pastille du stockage (`Rangement`). */
   rangement: ReactNode
@@ -46,7 +48,7 @@ export function BibliothequeApp(proprietes: {
   return <HoteNotak className="biblio-hote">{(fenetres) => <Contenu {...proprietes} fenetres={fenetres} />}</HoteNotak>
 }
 
-function Contenu({ el, importer, rangement, fenetres }: Parameters<typeof BibliothequeApp>[0] & { fenetres: FenetresNotak }) {
+function Contenu({ el, services, importer, rangement, fenetres }: Parameters<typeof BibliothequeApp>[0] & { fenetres: FenetresNotak }) {
   const source = useMemo(() => sourceLocale(el, { importer }), [el, importer])
   const [compte, setCompte] = useState(false)
   const attente = useAttenteNuage()
@@ -67,6 +69,7 @@ function Contenu({ el, importer, rangement, fenetres }: Parameters<typeof Biblio
       <PageBibliotheque
         {...source}
         espace={el.espace}
+        {...(services ? { services } : {})}
         partages={false}
         fenetres={fenetres}
         decouvrir={decouvrir}

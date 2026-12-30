@@ -4,8 +4,8 @@ import type { HorsDocument, Magasin } from './magasin'
 import { cleEntre, comparerOrdre } from './ordre'
 import { lireElement } from './valider'
 import { fusionnerParCles } from './fusion'
-import { NOM_ARBRES, clesEcrites, decouper, dicosEnLigne, ecrireDifference, indexerArbres, sansDicos } from './arbresYjs'
-import { type Arbre, type Auteur, type CouleurNote, type Element, type Etiquette, type Id, type Operation, type Tableau, type Trace, ORDRE_MAX, appliquer, inverse } from './tableau'
+import { NOM_ARBRES, aPart, avecDicos, clesEcrites, decouper, dicosEnLigne, ecrireDifference, indexerArbres, sansDicos } from './arbresYjs'
+import { type Auteur, type CouleurNote, type Element, type Etiquette, type Id, type Operation, type Tableau, type Trace, ORDRE_MAX, appliquer, inverse } from './tableau'
 
 /** Un élément tel qu'il vit dans le document : l'`Element` entier, plus sa place dans l'empilement. */
 export type ElementStocke = Element & { plan: string }
@@ -125,13 +125,13 @@ export function creerMagasinYjs(doc: Y.Doc, id?: Id, options: { auteur?(): Auteu
   const reperes = new Map<Id, { brut: ElementStocke; dicos: unknown; element: Element }>()
   /**
    * Une carte mentale telle que la toile la lit : l'élément stocké, plus ses sujets lus dans `arbres`. Une carte
-   * écrite avant `arbres` porte encore ses sujets en elle-même : elle se lit telle quelle.
+   * écrite avant `arbres` porte encore ses sujets en elle-même : elle se lit telle quelle. De même un fichier joint, avec
+   * les corrections de son PDF.
    */
   const assembler = (e: Element, cle: Id): Element => {
-    if (e.contenu.type !== 'arbre') return e
-    const dicos = index.dicos(cle)
-    if (!dicos) return e
-    return { ...e, contenu: { ...e.contenu, ...dicos, sujets: dicos.sujets ?? {} } as Arbre }
+    if (!aPart(e.contenu)) return e
+    const contenu = avecDicos(e.contenu, index.dicos(cle))
+    return contenu === e.contenu ? e : { ...e, contenu }
   }
   /** Un élément tel que la toile peut le lire, ou `undefined` : ce que d'autres ont écrit passe par `lireElement`. */
   const lisible = (cle: Id): ElementStocke | undefined => {
@@ -241,7 +241,7 @@ export function creerMagasinYjs(doc: Y.Doc, id?: Id, options: { auteur?(): Auteu
     lignes.delete(id)
     traces.delete(id)
     // Les sujets que la carte porte, ceux écrits dans cette transaction compris, puis tous ceux que l'index lui connaît.
-    if (contenu?.type === 'arbre') ecrireDifference(arbres, id, contenu, {})
+    if (contenu && aPart(contenu)) ecrireDifference(arbres, id, contenu, {})
     for (const k of index.cles(id)) arbres.delete(k)
   }
 
@@ -300,7 +300,7 @@ export function creerMagasinYjs(doc: Y.Doc, id?: Id, options: { auteur?(): Auteu
       if (op.type === 'creer') {
         if (elements.has(op.element.id)) continue
         const c = op.element.contenu
-        if (c.type === 'arbre') {
+        if (aPart(c)) {
           elements.set(op.element.id, { ...op.element, contenu: sansDicos(c), plan: auDessus() })
           ecrireDifference(arbres, op.element.id, {}, c)
         } else elements.set(op.element.id, { ...op.element, plan: auDessus() })
@@ -318,7 +318,7 @@ export function creerMagasinYjs(doc: Y.Doc, id?: Id, options: { auteur?(): Auteu
       } else {
         const actuel = lisible(op.id)
         if (!actuel) continue
-        if (op.type === 'contenu' && op.avant.type === 'arbre' && op.apres.type === 'arbre' && actuel.contenu.type === 'arbre') {
+        if (op.type === 'contenu' && aPart(op.apres) && op.avant.type === op.apres.type && actuel.contenu.type === op.apres.type) {
           // Une carte écrite avant `arbres` y range d'abord ses sujets.
           if (dicosEnLigne(actuel.contenu)) ecrireDifference(arbres, op.id, {}, actuel.contenu)
           // Les sujets : seulement ceux que le geste a touchés, chacun sous sa clé.
@@ -547,10 +547,10 @@ export function creerMagasinYjs(doc: Y.Doc, id?: Id, options: { auteur?(): Auteu
           const brut = lisible(e.id)
           const plan = plans.get(e.id) ?? brut?.plan
           if (plan === undefined) continue
-          if (e.contenu.type === 'arbre') {
-            // Une carte : ses sujets vont dans `arbres`, l'élément garde le reste.
+          if (aPart(e.contenu)) {
+            // Une carte : ses sujets vont dans `arbres`, l'élément garde le reste (un fichier : ses corrections).
             const avant = brut ? assembler(sansPlan(brut), e.id) : undefined
-            ecrireDifference(arbres, e.id, avant?.contenu.type === 'arbre' ? avant.contenu : {}, e.contenu)
+            ecrireDifference(arbres, e.id, avant?.contenu.type === e.contenu.type ? avant.contenu : {}, e.contenu)
             const stocke = { ...e, contenu: sansDicos(e.contenu) }
             if (!brut || plan !== brut.plan || JSON.stringify(sansPlan(brut)) !== JSON.stringify(stocke)) elements.set(e.id, { ...stocke, plan })
             continue

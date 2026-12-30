@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { Element, Fichier } from '../../../coeur/tableau'
 import { Icone, type NomIcone } from '../../../icones'
-import { t } from '../../../langue'
+import { t, tn } from '../../../langue'
 import type { ContexteToile } from '../../types'
 import { useThemeDeLaToile } from '../../image/barreOutil'
 import { refuserLeDepot, useCouvrirLaToile, useTenirLaPlaceEnPartant } from '../../enGrand'
@@ -14,6 +14,8 @@ import { useOuvrirAvec } from '../ouvrirAvec'
 import { type MoteurPdf, PagePdf } from './PagePdf'
 import { CalqueTraits, useDessinPdf } from './DessinPdf'
 import { useCommentairesPdf } from './CommentairesPdf'
+import { useCorrectionPdf } from './CorrectionPdf'
+import { morceauxDe } from './atelier'
 import { type MoteurExport, ajouterTraits, nomAnnote } from './exportPdf'
 import { nombreDeTraits } from './annotations'
 import { telechargerOctets } from '../../document/export'
@@ -114,10 +116,11 @@ const RECHERCHE_VIDE: Recherche = { texte: '', enCours: false, resultats: [], co
  *
  * « Dessiner » (⇧D) trace sur les pages au crayon, au surligneur, et gomme (`DessinPdf`) ; les traits se rangent dans
  * l'élément, page par page, et se montrent à tous, même en lecture seule. « Commenter » (⌥⌘M) épingle un fil à un
- * endroit d'une page (`CommentairesPdf`), le même fil que sur la toile.
+ * endroit d'une page (`CommentairesPdf`), le même fil que sur la toile. « Corriger » (⇧C) réécrit le texte sur la page
+ * même (`CorrectionPdf`) : la page corrigée remplace l'originale à l'écran, et le fichier déposé ne change pas.
  *
- * `element` et `contexte` (absents dans la bibliothèque, hors de toute toile) servent à ce que la toile prête : ouvrir
- * dans une autre application, dessiner, commenter, l'historique.
+ * `element` et `contexte` servent à ce que la toile prête : ouvrir dans une autre application, dessiner, commenter,
+ * corriger, l'historique. Sans eux, le PDF se lit seulement.
  */
 export function VisionneusePdf({
   contenu,
@@ -158,7 +161,7 @@ export function VisionneusePdf({
   const courante = pageCourante(d, vue.haut, vue.hauteur)
   const [saisiePage, setSaisiePage] = useState<string | null>(null)
   const [recherche, setRecherche] = useState<Recherche | null>(null)
-  const textes = useRef(new Map<number, Promise<MorceauTexte[]>>())
+  const textes = useRef(new Map<number, { version: string; morceaux: Promise<MorceauTexte[]> }>())
   const fondPresse = useRef(false)
 
   // Ce que les gestes (clavier, molette, doigts) lisent à jour.
@@ -193,29 +196,41 @@ export function VisionneusePdf({
     s.scrollTop = etat.current.d.hauts[i]! - MARGE_PAGES / 2
     mesurer()
   }
+  /** Le point d'une page (à partir de 1, hauteur en fraction de la page) vient au tiers haut de la vue. */
+  const montrerPoint = (page: number, y: number) => {
+    const s = defile.current
+    const { d: disp } = etat.current
+    const i = page - 1
+    if (!s || disp.hauts[i] === undefined) return
+    s.scrollTop = Math.max(0, disp.hauts[i]! + y * disp.hauteurs[i]! - s.clientHeight / 3)
+    mesurer()
+  }
   const commentaires = useCommentairesPdf({
     element,
     contexte,
     contenu,
     pret: !!pret && zoom !== null,
     page: courante + 1,
-    // Le point d'un fil (page à partir de 1, hauteur en fraction de la page) vient au tiers haut de la vue.
-    montrer: (page, y) => {
-      const s = defile.current
-      const { d: disp } = etat.current
-      const i = page - 1
-      if (!s || disp.hauts[i] === undefined) return
-      s.scrollTop = Math.max(0, disp.hauts[i]! + y * disp.hauteurs[i]! - s.clientHeight / 3)
-      mesurer()
-    },
+    montrer: montrerPoint,
   })
+  const [premiere, derniere] = tranche ? [tranche.premiere, tranche.derniere] : [0, -1]
+  const visibles = useMemo(() => Array.from({ length: Math.max(0, derniere - premiere + 1) }, (_, k) => premiere + k + 1), [premiere, derniere])
+  const correction = useCorrectionPdf({ element, contexte, contenu, adresse, pret, visibles, montrer: montrerPoint })
+  // Un seul des trois modes à la fois : entrer dans l'un range les autres, et ce qu'on y faisait s'enregistre.
   const commencerDessin = () => {
     commentaires.quitter()
+    correction.quitter()
     dessin.commencer()
   }
   const basculerCommentaire = () => {
     if (dessin.actif) dessin.enregistrer()
+    correction.quitter()
     commentaires.basculer()
+  }
+  const basculerCorrection = () => {
+    if (dessin.actif) dessin.enregistrer()
+    commentaires.quitter()
+    correction.basculer()
   }
 
   // Le zoom d'ouverture, dès que la première page et la largeur de la vue sont connues.
@@ -363,16 +378,16 @@ export function VisionneusePdf({
   // — La recherche : le texte des pages se lit à la première recherche, une fois par page, puis se garde. —
   const texteDePage = (i: number): Promise<MorceauTexte[]> => {
     if (!pret) return Promise.resolve([])
-    let p = textes.current.get(i)
-    if (!p) {
-      p = pret.doc
-        .getPage(i + 1)
-        .then((page) => page.getTextContent())
-        .then((c) => c.items.flatMap((it) => ('str' in it ? [{ str: it.str, hasEOL: it.hasEOL }] : [])))
-        .catch(() => [])
-      textes.current.set(i, p)
-    }
-    return p
+    // Une page corrigée se cherche dans son nouveau texte : l'ancien n'y est plus.
+    const version = correction.versionDe(i + 1)
+    const deja = textes.current.get(i)
+    if (deja?.version === version) return deja.morceaux
+    const morceaux = correction
+      .texteDe(i + 1)
+      .then(async (corrige) => corrige ?? morceauxDe(await (await pret.doc.getPage(i + 1)).getTextContent()))
+      .catch(() => [])
+    textes.current.set(i, { version, morceaux })
+    return morceaux
   }
   useEffect(() => {
     const q = recherche?.texte ?? ''
@@ -387,14 +402,23 @@ export function VisionneusePdf({
       }
       // Le premier résultat montré est celui de la page qu'on lit, ou d'après.
       const depuis = resultats.findIndex((r) => r.page >= etat.current.courante)
-      setRecherche((r) => (r && r.texte === q ? { ...r, enCours: false, resultats, courant: resultats.length === 0 ? -1 : Math.max(0, depuis) } : r))
+      setRecherche((r) => {
+        if (!r || r.texte !== q) return r
+        if (resultats.length === 0) return { ...r, enCours: false, resultats, courant: -1 }
+        if (r.enCours || r.courant < 0) return { ...r, enCours: false, resultats, courant: Math.max(0, depuis) }
+        // Le texte d'une page a changé pendant la recherche : le résultat montré le reste, et la vue ne bouge pas.
+        const montre = r.resultats[r.courant]
+        const la = montre ? resultats.findIndex((x) => x.page === montre.page && JSON.stringify(x.bouts) === JSON.stringify(montre.bouts)) : -1
+        if (montre && la >= 0) resultats[la] = montre
+        return { ...r, resultats, courant: la >= 0 ? la : Math.max(0, depuis) }
+      })
     }, 180)
     return () => {
       vivant = false
       clearTimeout(minuterie)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recherche?.texte, pret])
+  }, [recherche?.texte, pret, correction.version])
   const resultat = recherche && recherche.courant >= 0 ? recherche.resultats[recherche.courant] : undefined
   // Le résultat montré passe dans la vue : sa page, puis le mot lui-même, une fois son calque de texte posé.
   useEffect(() => {
@@ -446,11 +470,13 @@ export function VisionneusePdf({
     if (!estSaisie(e.target) && dessin.clavier(e)) return
     if (!estSaisie(e.target) && cmd && e.altKey && e.code === 'KeyM' && commentaires.autorise) return faire(basculerCommentaire)
     if (!estSaisie(e.target) && commentaires.clavier(e)) return
+    if (!estSaisie(e.target) && correction.clavier(e)) return
     if (k === 'Escape') return faire(() => (recherche ? fermerRecherche() : fermer()))
     if (estSaisie(e.target)) return
     // ⌘Z ne défait rien ici hors du dessin (qui a le sien) : rien derrière la visionneuse ne bouge sans qu'on le voie.
     if (cmd && k.toLowerCase() === 'z') return faire(() => {})
     if (e.shiftKey && !cmd && !e.altKey && k.toLowerCase() === 'd' && dessin.autorise && pret) return faire(commencerDessin)
+    if (e.shiftKey && !cmd && !e.altKey && k.toLowerCase() === 'c' && correction.autorise && pret) return faire(basculerCorrection)
     if (cmd || e.altKey) return
     const s = defile.current
     if (!s) return
@@ -469,14 +495,15 @@ export function VisionneusePdf({
   }
 
   // Le focus resté sur la toile (le double-clic qui ouvre le PDF l'y laisse) ou rendu à la page (une bulle de
-  // commentaire refermée) : la visionneuse le reprend, et la touche avec lui. La toile, couverte, n'en lit aucune.
+  // commentaire refermée) : la visionneuse le reprend, et la touche avec lui. La toile, couverte, n'en lit aucune. Une
+  // feuille du bas (le texte à corriger, au téléphone) se range dans l'espace sans être dessous : elle garde ses touches.
   const clavierActuel = useRef(clavier)
   clavierActuel.current = clavier
   useEffect(() => {
     const repli = (e: KeyboardEvent) => {
       const cible = e.target
       const dessous = cible === document.body || cible === document.documentElement || (cible instanceof Element && !!cible.closest('.notak-espace, .notak-toile'))
-      if (!dessous || (cible instanceof Node && racine.current?.contains(cible))) return
+      if (!dessous || (cible instanceof Element && (racine.current?.contains(cible) || cible.closest('.notak-tiroir-bas-calque')))) return
       racine.current?.focus({ preventScroll: true })
       clavierActuel.current(e as unknown as ToucheReact)
     }
@@ -503,38 +530,59 @@ export function VisionneusePdf({
 
   // « Télécharger avec les annotations » : le PDF d'origine et, sur ses pages, les traits enregistrés (`exportPdf.ts`).
   const aDesTraits = nombreDeTraits(contenu.annotations) > 0
+  // Et « avec les corrections » : le nouveau texte écrit à la place de l'ancien, qui n'y est plus (`correction/`).
+  const aDesCorrections = correction.nombre > 0
   const [preparation, setPreparation] = useState(false)
   const monte = useRef(true)
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    monte.current = true
+    return () => {
       monte.current = false
-    },
-    [],
-  )
-  const telechargerAnnote = async () => {
+    }
+  }, [])
+  /** Fabrique un PDF à partir de l'original, sous un nom à lui, et l'enregistre là où l'on dit. */
+  const telechargerFabrique = async (suffixe: string, fabriquer: () => Promise<Uint8Array>, echec: string) => {
     if (preparation) return
-    const nom = nomAnnote(contenu.nom, t('pdf.annote'))
+    const nom = nomAnnote(contenu.nom, suffixe)
     // L'emplacement se demande d'abord, au clic : la fenêtre du système n'en veut plus après la fabrication.
     const ou = services?.choisirEmplacement ? await services.choisirEmplacement({ nom, extension: 'pdf', type: 'application/pdf', description: 'PDF' }).catch(() => null) : undefined
     if (ou === null) return
     setPreparation(true)
     try {
-      const [pdfjs, octets] = await Promise.all([moteurPdf(), fetch(adresse).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))])
-      const sortie = await ajouterTraits(pdfjs as unknown as MoteurExport, new Uint8Array(octets), contenu.annotations, optionsDocument())
+      const sortie = await fabriquer()
       if (ou) await ou.ecrire(new Blob([sortie as BlobPart], { type: 'application/pdf' }))
       else telechargerOctets(nom, sortie, 'application/pdf')
     } catch {
-      annoncer({ texte: t('pdf.telechargerAnnote.echec') })
+      annoncer({ texte: echec })
     } finally {
       if (monte.current) setPreparation(false)
     }
   }
+  const telechargerAnnote = () =>
+    telechargerFabrique(
+      t('pdf.annote'),
+      async () => {
+        const [pdfjs, octets] = await Promise.all([moteurPdf(), fetch(adresse).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))])
+        return ajouterTraits(pdfjs as unknown as MoteurExport, new Uint8Array(octets), contenu.annotations, optionsDocument())
+      },
+      t('pdf.telechargerAnnote.echec'),
+    )
+  const telechargerCorrige = () =>
+    telechargerFabrique(
+      t('pdf.corrige'),
+      async () => {
+        const { octets, restees } = await correction.fabriquer()
+        if (restees.length > 0) annoncer({ texte: tn('pdf.telechargerCorrige.restees', restees.length) })
+        return octets
+      },
+      t('pdf.telechargerCorrige.echec'),
+    )
 
   // La barre choisit son palier à la place qu'elle a (`barre.ts`) : jamais le nom par-dessus un bouton. Ce qui ne tient
   // plus sur la rangée passe dans « ••• », un menu (une feuille qui monte du bas, au doigt sur un téléphone).
   const barre = useRef<HTMLDivElement>(null)
   const nom = useRef<HTMLSpanElement>(null)
-  const cleBarre = [titre, ouvrirAvec?.court, dessin.autorise, commentaires.autorise, commentaires.visible, commentaires.nombre, aDesTraits].join('|')
+  const cleBarre = [titre, ouvrirAvec?.court, dessin.autorise, commentaires.autorise, commentaires.visible, commentaires.nombre, aDesTraits, correction.autorise, correction.nombre].join('|')
   const palier = usePalierBarre(barre, nom, cleBarre)
   const replie = palier === 'menu' || palier === 'deux-rangs'
   const deuxRangs = palier === 'deux-rangs'
@@ -547,12 +595,24 @@ export function VisionneusePdf({
     if (document.activeElement?.closest('.notak-menu-ctx, .notak-feuille')) boutonPlus.current?.focus({ preventScroll: true })
     setMenu(null)
   }, [])
+  // Une seule liste à la fois, à droite des pages.
+  const basculerListeCommentaires = () => {
+    if (correction.liste) correction.basculerListe()
+    commentaires.basculerListe()
+  }
+  const basculerListeCorrections = () => {
+    if (commentaires.liste) commentaires.basculerListe()
+    correction.basculerListe()
+  }
   const entreesMenu: Entree[] = [
     ...(deuxRangs && dessin.autorise
       ? [{ libelle: t('pdf.dessiner'), icone: 'croquis' as const, raccourci: '⇧D', coche: dessin.actif, desactive: !pret, faire: () => (dessin.actif ? dessin.enregistrer() : commencerDessin()) }]
       : []),
     ...(deuxRangs && commentaires.autorise
       ? [{ libelle: t('pdf.commenter'), icone: 'commentaire' as const, raccourci: '⌥⌘M', coche: commentaires.actif, desactive: !pret, faire: basculerCommentaire }]
+      : []),
+    ...(deuxRangs && correction.autorise
+      ? [{ libelle: t('pdf.corriger'), icone: 'corriger' as const, raccourci: '⇧C', coche: correction.actif, desactive: !pret, faire: basculerCorrection }]
       : []),
     ...(commentaires.visible
       ? [
@@ -561,14 +621,20 @@ export function VisionneusePdf({
             icone: 'vueListe' as const,
             coche: commentaires.liste,
             desactive: !pret,
-            faire: commentaires.basculerListe,
+            faire: basculerListeCommentaires,
           },
         ]
+      : []),
+    ...(aDesCorrections
+      ? [{ libelle: `${t('pdf.corrections')} (${correction.nombre})`, icone: 'corrections' as const, coche: correction.liste, desactive: !pret, faire: basculerListeCorrections }]
       : []),
     null,
     { libelle: t('pdf.telecharger.titre'), icone: 'exporter', faire: () => void telechargerFichier(adresse, contenu.nom, 'application/pdf') },
     ...(aDesTraits
       ? [{ libelle: t('pdf.telechargerAnnote.menu'), icone: 'telechargerAnnote' as const, desactive: !pret || preparation || dessin.actif, faire: () => void telechargerAnnote() }]
+      : []),
+    ...(aDesCorrections
+      ? [{ libelle: t('pdf.telechargerCorrige.menu'), icone: 'telechargerCorrige' as const, desactive: !pret || preparation, faire: () => void telechargerCorrige() }]
       : []),
     ...(ouvrirAvec ? [{ libelle: ouvrirAvec.libelle, icone: 'ouvrir' as const, faire: () => ouvrirDehors(services ?? {}, adresse, contenu.nom) }] : []),
   ]
@@ -583,6 +649,7 @@ export function VisionneusePdf({
       tabIndex={-1}
       data-sombre={theme?.colorScheme === 'dark' || undefined}
       data-dessin={dessin.actif || undefined}
+      data-correction={correction.actif || undefined}
       data-palier={palier}
       style={theme ?? undefined}
       onKeyDown={clavier}
@@ -664,12 +731,26 @@ export function VisionneusePdf({
               actif: !!pret,
               presse: commentaires.actif,
             })}
+          {!deuxRangs &&
+            correction.autorise &&
+            bouton('corriger', t('pdf.corriger.titre'), basculerCorrection, {
+              court: t('pdf.corriger'),
+              actif: !!pret,
+              presse: correction.actif,
+            })}
           {!replie &&
             commentaires.visible &&
-            bouton('vueListe', t('pdf.fils.titre'), commentaires.basculerListe, {
+            bouton('vueListe', t('pdf.fils.titre'), basculerListeCommentaires, {
               court: commentaires.nombre > 0 ? `${t('pdf.fils')} (${commentaires.nombre})` : t('pdf.fils'),
               actif: !!pret,
               presse: commentaires.liste,
+            })}
+          {!replie &&
+            aDesCorrections &&
+            bouton('corrections', t('pdf.corrections.titre'), basculerListeCorrections, {
+              court: `${t('pdf.corrections')} (${correction.nombre})`,
+              actif: !!pret,
+              presse: correction.liste,
             })}
           {!replie && <span className="notak-pdf-sep" role="separator" />}
           {!replie && bouton('exporter', t('pdf.telecharger.titre'), () => void telechargerFichier(adresse, contenu.nom, 'application/pdf'), { court: t('pdf.telecharger') })}
@@ -678,6 +759,12 @@ export function VisionneusePdf({
             bouton('telechargerAnnote', t('pdf.telechargerAnnote'), () => void telechargerAnnote(), {
               court: t('pdf.telechargerAnnote.court'),
               actif: !!pret && !preparation && !dessin.actif,
+            })}
+          {!replie &&
+            aDesCorrections &&
+            bouton('telechargerCorrige', t('pdf.telechargerCorrige'), () => void telechargerCorrige(), {
+              court: t('pdf.telechargerCorrige.court'),
+              actif: !!pret && !preparation,
             })}
           {!replie && ouvrirAvec && bouton('ouvrir', ouvrirAvec.libelle, () => ouvrirDehors(services ?? {}, adresse, contenu.nom), { court: ouvrirAvec.court })}
           {replie && (
@@ -747,18 +834,20 @@ export function VisionneusePdf({
         <div
           ref={defile}
           className="notak-pdf-defile"
+          data-corrige-texte={correction.actif || undefined}
           onScroll={mesurer}
-          onPointerDown={(e) => (fondPresse.current = estFond(e.target, e.currentTarget))}
+          onPointerDown={(e) => (fondPresse.current = estFond(e.target, e.currentTarget) && !correction.vientDEcrire(e.nativeEvent))}
           onClick={(e) => {
             // Un clic à côté des pages ne ferme jamais la visionneuse : on y clique pour sortir d'un commentaire, et tout
             // partait avec. Il referme ce qui est ouvert, et c'est tout : la bulle d'un fil se ferme seule à l'appui
-            // dehors (sa fermeture à elle), la recherche se range, on sort du mode Commenter ou Dessiner (le dessin
-            // s'enregistre). Pas à la fin d'une sélection de texte. Fermer, c'est la croix ou Échap.
+            // dehors (sa fermeture à elle), la recherche se range, on sort du mode Commenter, Corriger ou Dessiner (le
+            // dessin s'enregistre ; l'appui qui vient de conclure un texte corrigé s'arrête là). Pas à la fin d'une sélection de texte. Fermer, c'est la croix ou Échap.
             const presse = fondPresse.current
             fondPresse.current = false
             if (!presse || !estFond(e.target, e.currentTarget) || window.getSelection()?.toString()) return
             if (recherche) fermerRecherche()
             if (commentaires.actif) commentaires.quitter()
+            if (correction.actif) correction.quitter()
             if (dessin.actif) dessin.enregistrer()
           }}
         >
@@ -775,21 +864,24 @@ export function VisionneusePdf({
           {pret && zoom !== null && (
             <div className="notak-pdf-colonne" style={{ height: d.total, minWidth: d.largeur }}>
               {tranche &&
-                Array.from({ length: tranche.derniere - tranche.premiere + 1 }, (_, k) => tranche.premiere + k).map((i) => (
+                visibles.map((page) => ({ i: page - 1, vue: correction.docDe(page, pret.doc) })).map(({ i, vue: v }) => (
                   <PagePdf
                     key={i}
                     pdfjs={pret.pdfjs}
-                    doc={pret.doc}
+                    doc={v?.doc ?? null}
                     index={i}
+                    dans={v?.index ?? i}
+                    posee={correction.posee}
                     echelle={echelle}
                     haut={d.hauts[i]!}
                     largeur={d.largeurs[i]!}
                     hauteur={d.hauteurs[i]!}
-                    bouts={boutsParPage.get(i)}
+                    bouts={correction.enEcriture(i + 1) ? undefined : boutsParPage.get(i)}
                     dessous={<CalqueTraits traits={dessin.traitsDe(i + 1)} taille={tailles[i]!} vise={dessin.viseDe(i + 1)} contour={dessin.contour / Math.max(1, d.largeurs[i]!)} />}
                   >
                     {dessin.saisie(i + 1, tailles[i]!)}
                     {commentaires.saisie(i + 1)}
+                    {correction.calque(i + 1, tailles[i]!, echelle)}
                     {commentaires.epingles(i + 1)}
                   </PagePdf>
                 ))}
@@ -797,8 +889,10 @@ export function VisionneusePdf({
           )}
         </div>
         {commentaires.panneau}
+        {correction.panneau}
       </div>
       {dessin.barre}
+      {correction.barre}
       {commentaires.actif && (
         <div className="notak-pdf-consigne" role="status">
           {t('pdf.commenter.consigne')}

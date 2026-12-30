@@ -15,7 +15,8 @@ import { VisionneusePdf } from './pdf/VisionneusePdf'
  * texte dans le lecteur du navigateur (80 % de la largeur, 90 % de la hauteur) ; une image, un son ou une vidéo se
  * montrent en grand ; le reste est une carte agrandie. C'est un dialogue (communs/Dialogue), sans boîte : Échap ou un
  * clic sur le fond la ferme. La bibliothèque s'en sert aussi, hors de toute toile, pour ce que range un dossier
- * (`fermer` : à elle de la retirer ; sans `element` ni `contexte`, le PDF se lit sans rien de la toile).
+ * (`ModaleFichierRange`, qui prête à un PDF l'élément et les droits du dossier ; `fermer` : à elle de la retirer).
+ * Sans `element` ni `contexte`, le PDF se lit sans rien de la toile.
  */
 export function ModaleFichier({
   contenu: c,

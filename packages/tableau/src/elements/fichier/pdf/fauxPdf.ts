@@ -1,6 +1,7 @@
 /**
  * Pour les essais : pdf.js ne tourne pas sous jsdom. Ce faux moteur ouvre un document de `etatFaux.pages` pages A4,
- * chacune avec une ligne de texte (« Page n hippopotame »), et compte les documents relâchés. À brancher par
+ * chacune avec une ligne de texte (« Page n hippopotame »), et compte les documents relâchés. Un document dont les octets
+ * disent `texte:…` (une page corrigée, `octetsFaux`) n'a que cette page, avec ce texte. À brancher par
  * `vi.mock('../apercuPdf', async () => (await import('./fauxPdf')).moduleFaux)`.
  */
 export const etatFaux = { pages: 3, detruits: 0, options: null as Record<string, unknown> | null, annotations: [] as unknown[] }
@@ -8,10 +9,10 @@ export const etatFaux = { pages: 3, detruits: 0, options: null as Record<string,
 class TextLayer {
   textDivs: HTMLElement[] = []
   textContentItemsStr: string[] = []
-  constructor(private o: { container: HTMLElement; textContentSource: { page: number } }) {}
+  constructor(private o: { container: HTMLElement; textContentSource: { texte: string } }) {}
   render() {
     const s = document.createElement('span')
-    s.textContent = `Page ${this.o.textContentSource.page} hippopotame`
+    s.textContent = this.o.textContentSource.texte
     this.o.container.append(s)
     this.textDivs = [s]
     this.textContentItemsStr = [s.textContent]
@@ -20,20 +21,32 @@ class TextLayer {
   cancel() {}
 }
 
-const page = (n: number) => ({
+const DEBUT = 'texte:'
+/** Les octets d'une page corrigée, pour ce faux moteur. */
+export const octetsFaux = (texte: string) => new TextEncoder().encode(DEBUT + texte)
+const texteDes = (data: unknown): string | null => {
+  const s = ArrayBuffer.isView(data) ? new TextDecoder().decode(data) : ''
+  return s.startsWith(DEBUT) ? s.slice(DEBUT.length) : null
+}
+
+const page = (texte: string) => ({
   getViewport: ({ scale }: { scale: number }) => ({ width: 595 * scale, height: 842 * scale, scale, convertToPdfPoint: (x: number, y: number) => [x / scale, 842 - y / scale] }),
   render: () => ({ promise: Promise.resolve(), cancel() {} }),
-  streamTextContent: () => ({ page: n }),
-  getTextContent: async () => ({ items: [{ str: `Page ${n} hippopotame`, hasEOL: false }] }),
+  streamTextContent: () => ({ texte }),
+  getTextContent: async () => ({ items: [{ str: texte, hasEOL: false }] }),
 })
 
 const pdfjs = {
   TextLayer,
   AnnotationEditorType: { INK: 15 },
-  getDocument: ({ data: _, ...options }: Record<string, unknown>) => ((etatFaux.options = options), {
+  OPS: {},
+  PDFWorker: class {
+    destroy() {}
+  },
+  getDocument: ({ data, ...options }: Record<string, unknown>) => ((etatFaux.options = options), {
     promise: Promise.resolve({
-      numPages: etatFaux.pages,
-      getPage: async (n: number) => page(n),
+      numPages: texteDes(data) === null ? etatFaux.pages : 1,
+      getPage: async (n: number) => page(texteDes(data) ?? `Page ${n} hippopotame`),
       destroy: async () => void etatFaux.detruits++,
       // L'enregistrement avec annotations (« Télécharger avec les annotations ») : on retient ce qu'on lui confie.
       annotationStorage: { setValue: (_cle: string, valeur: unknown) => void etatFaux.annotations.push(valeur) },

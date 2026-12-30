@@ -24,6 +24,10 @@ fil des changements ; `bun run nouvelle-version x.y.z` en fait la section de la 
   attend votre accord avant d'être importée.
 - **Une pièce jointe s'ouvre dans l'application de votre ordinateur** (un PDF, une image, un document), depuis l'app de
   bureau.
+- **Le texte d'un PDF se corrige sur la page** : « Corriger », puis un clic sur le texte. Il garde sa police, sa taille et
+  sa place, le reste de la page ne bouge pas. Les corrections se partagent en direct, leur liste dit la page, l'avant et
+  l'après, et le fichier d'origine reste intact : « Télécharger » le rend tel quel, « Corrigé » donne la version corrigée.
+- **Un PDF rangé dans un dossier se dessine, se commente et se corrige** comme celui d'une toile.
 - **Un lien de partage demande avant d'ajouter** : vous voyez ce qui arrive, et « Ajouter à mes toiles » le range.
 - **Une session terminée ramène à l'écran de connexion** sans rien effacer de ce qui attendait sur l'appareil.
 - **Cmd+S enregistre la copie .notak dans l'app de bureau**, et réécrit ensuite le même fichier.

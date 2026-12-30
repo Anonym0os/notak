@@ -46,6 +46,8 @@ export function PagePdf({
   pdfjs,
   doc,
   index,
+  dans = index,
+  posee,
   echelle,
   haut,
   largeur,
@@ -55,8 +57,13 @@ export function PagePdf({
   children,
 }: {
   pdfjs: MoteurPdf
-  doc: PDFDocumentProxy
+  /** D'où vient la page ; `null` : elle se prépare, et l'image déjà là reste. */
+  doc: PDFDocumentProxy | null
   index: number
+  /** Son indice dans `doc`, s'il n'est pas le sien (une page corrigée est seule dans son document). */
+  dans?: number
+  /** Son image vient d'être posée, tirée de ce document. */
+  posee?(page: number, doc: PDFDocumentProxy): void
   /** Pixels d'écran par point du PDF. */
   echelle: number
   haut: number
@@ -69,25 +76,30 @@ export function PagePdf({
 }) {
   const image = useRef<HTMLDivElement>(null)
   const calque = useRef<HTMLDivElement>(null)
-  const [page, setPage] = useState<PDFPageProxy | null>(null)
+  const [lue, setLue] = useState<{ page: PDFPageProxy; doc: PDFDocumentProxy } | null>(null)
+  const page = lue?.page ?? null
   const [texte, setTexte] = useState<{ divs: HTMLElement[]; chaines: string[] } | null>(null)
   const echelleDessin = useApaisee(echelle, APAISEMENT_MS)
 
   useEffect(() => {
+    if (!doc) return
     let vivant = true
-    doc.getPage(index + 1).then(
-      (p) => vivant && setPage(p),
+    doc.getPage(dans + 1).then(
+      (p) => vivant && setLue({ page: p, doc }),
       () => {},
     )
     return () => {
       vivant = false
     }
-  }, [doc, index])
+  }, [doc, dans])
+  const annoncer = useRef(posee)
+  annoncer.current = posee
 
   // L'image : dessinée à part, puis posée à la place de l'ancienne, qui ne laisse donc jamais un blanc.
   useEffect(() => {
     const hote = image.current
-    if (!page || !hote) return
+    if (!lue || !hote) return
+    const { page } = lue
     const base = page.getViewport({ scale: echelleDessin })
     const k = densiteDeDessin(base.width, base.height, window.devicePixelRatio || 1)
     const vue = page.getViewport({ scale: echelleDessin * k })
@@ -107,6 +119,7 @@ export function PagePdf({
           ancienne.remove()
         }
         hote.append(toile)
+        annoncer.current?.(index + 1, lue.doc)
       },
       () => viderToile(toile),
     )
@@ -115,7 +128,8 @@ export function PagePdf({
       tache.cancel()
       viderToile(toile)
     }
-  }, [page, echelleDessin])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lue, echelleDessin])
   // Partie, la page rend la mémoire de sa toile tout de suite (WebKit la garde sinon jusqu'au ramasse-miettes).
   useEffect(() => {
     const hote = image.current

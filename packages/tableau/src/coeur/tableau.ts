@@ -153,6 +153,23 @@ export interface TraitPage extends TraitImage {
   surligneur?: boolean
 }
 
+/** Un passage d'une page d'un PDF, et le texte qui le remplace. Se relit en clair : la page, avant, après. */
+export interface CorrectionPage {
+  /** 1 pour la première. */
+  page: number
+  /** Le cadre du passage dans le PDF d'origine, en fractions de la page telle qu'elle se montre : x, y, largeur, hauteur. */
+  cadre: [number, number, number, number]
+  /** Le texte du PDF. Un retour à la ligne voulu s'y lit « \n » ; ceux de la mise en page n'y sont pas. */
+  avant: string
+  /** Le texte qui le remplace ; vide, le passage est retiré. */
+  apres: string
+  /** Les parties d'`apres` qui n'ont pas le premier style du passage (un mot en gras) : début, fin, rang du style. */
+  styles?: [number, number, number][]
+  par?: { id: Id; nom: string }
+  /** Quand, en millisecondes. */
+  date?: number
+}
+
 export interface TailleImage {
   largeur: number
   fichier: Id
@@ -258,6 +275,12 @@ export interface Fichier {
    * commentateur le peut.
    */
   fils?: Record<Id, Commentaire>
+  /**
+   * Les textes corrigés sur les pages d'un PDF, un par passage (la clé vient de sa place, `pdf/corrections.ts`). Le PDF
+   * d'origine reste tel quel. Le document partagé les garde une à une dans `arbres` (`coeur/arbresYjs.ts`) : deux
+   * personnes qui corrigent deux passages au même instant gardent chacune la leur.
+   */
+  corrections?: Record<string, CorrectionPage>
 }
 
 /** Une colonne : ses éléments portent `parent` = l'id de la colonne, et un `ordre`. */

@@ -101,6 +101,23 @@ describe('le contrôle des mises à jour', () => {
     expect(serveur.getMap('arbres').size).toBe(0)
   })
 
+  it('corriger le texte d’un PDF demande d’écrire : la correction d’un commentateur est annulée, chez lui aussi', () => {
+    const correction = { page: 1, cadre: [0.1, 0.1, 0.5, 0.1], avant: 'Avant', apres: 'Après' }
+    const poser = (d: Y.Doc) => d.getMap('arbres').set('n1\u001fcorrections\u001fp1-100-100', correction)
+    for (const role of ['commentaire', 'lecture'] as const) {
+      const { serveur, client, envoyer } = paire({ role, elements: {} })
+      expect(envoyer(poser)).toBe(false)
+      expect(serveur.getMap('arbres').size).toBe(0)
+      expect(client.getMap('arbres').size).toBe(0)
+    }
+    const { serveur, envoyer } = paire({ role: 'edition', elements: {} })
+    expect(envoyer(poser)).toBe(true)
+    expect(serveur.getMap('arbres').get('n1\u001fcorrections\u001fp1-100-100')).toEqual(correction)
+    // Un élément figé garde son texte, même pour qui peut écrire ailleurs.
+    const fige = paire({ role: 'edition', elements: { n1: { ecrire: false, commenter: true } } })
+    expect(fige.envoyer(poser)).toBe(false)
+  })
+
   it('un élément figé n’est pas écrit, et un geste qui le touche est refusé en entier', () => {
     const { serveur, client, envoyer } = paire({ role: 'edition', elements: { n2: { ecrire: false, commenter: true } } })
     expect(envoyer((d) => elements(d).set('n1', note('n1', 10)))).toBe(true)

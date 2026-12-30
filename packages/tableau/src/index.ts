@@ -93,6 +93,7 @@ export { type ChoixLangue, type Langue, type Textes, ajouterTextes, definirLangu
 export { Icone, ico, type NomIcone, type PropsIcone } from './icones'
 export { ICONE_DU_GENRE, type Genre as GenreFichier, extensionDe, genreDe, tailleLisible } from './elements/fichier/genre'
 export { ModaleFichier } from './elements/fichier/ModaleFichier'
+export { ModaleFichierRange } from './elements/fichier/ModaleFichierRange'
 export { type Habillage, ErreurHabillage, HABILLAGE_NOTAK, lireHabillage, lireHabillageTexte } from './habillage/format'
 export { appliquerHabillage, useHabillages } from './habillage/appliquer'
 export type { OffreHabillages } from './habillage/bibliotheque'

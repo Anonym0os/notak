@@ -35,7 +35,7 @@ Un tableau est un document Yjs (`coeur/magasinYjs.ts`) :
 | `meta` | titre, couleur, étiquettes |
 | `textes` | le texte riche de chaque note, liste de tâches et document (Tiptap, écrit à plusieurs) |
 | `lignes` | les lignes de texte simples |
-| `arbres` | les sujets, relations, limites et résumés des cartes mentales, une entrée par objet (`<élément>␟<dictionnaire>␟<id>`, `coeur/arbresYjs.ts`) |
+| `arbres` | les sujets, relations, limites et résumés des cartes mentales, et les corrections du texte d'un PDF, une entrée par objet (`<élément>␟<dictionnaire>␟<id>`, `coeur/arbresYjs.ts`) |
 
 Un élément qui quitte le document (parti pour une autre toile, ou effacé d'une corbeille qu'on vide) emporte son entrée
 de `textes`, de `lignes` et de `traces`, et ses sujets dans `arbres` : sinon chaque membre de la toile qu'il a quittée

@@ -313,7 +313,7 @@ function Espace({ el }: { el: EspaceLocal }) {
           <BandeauRecu index={index} tableau={ouvert} />
         </>
       ) : (
-        <BibliothequeApp el={el} importer={importerIci} rangement={rangement} />
+        <BibliothequeApp el={el} services={services} importer={importerIci} rangement={rangement} />
       )}
       <BandeauMiseAJour />
       <BandeauNouvelleVersion />

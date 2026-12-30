@@ -1308,6 +1308,18 @@ describe('les gestes', () => {
       expect(location.pathname).toBe('/')
     })
 
+    it('ouvert seul, un PDF montre l’élément que son dossier porte, avec ses corrections', async () => {
+      history.replaceState(null, '', '/?dossier=voyage')
+      const espace = monde()
+      const correction = { page: 1, cadre: [0.1, 0.1, 0.5, 0.1] as [number, number, number, number], avant: 'Quai 2', apres: 'Quai 4' }
+      const contenu = { type: 'fichier' as const, fichier: 'f-billets', nom: 'billets-tap.pdf', typeMime: 'application/pdf', taille: 12, titre: 'Billets', corrections: { a: correction } }
+      espace.magasin('voyage').faire([{ type: 'creer', element: { id: 'billets', x: 0, y: 40, largeur: 34, contenu } }])
+      await monter({ espace })
+      await act(async () => tuile('voyage/billets').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+      const boutons = [...document.querySelectorAll<HTMLButtonElement>('.notak-pdf button')]
+      expect(boutons.find((b) => b.getAttribute('aria-label') === 'Liste des corrections du PDF')?.textContent).toBe('Corrections (1)')
+    })
+
     it('un lien s’ouvre dans le navigateur ; « Afficher dans sa toile » n’est plus proposé', async () => {
       history.replaceState(null, '', '/?dossier=voyage')
       const ouvertes: string[] = []
