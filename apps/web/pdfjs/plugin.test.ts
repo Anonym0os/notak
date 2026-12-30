@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { optionsDocument } from '../../../packages/tableau/src/elements/fichier/pdf/ressources'
 import { ALPHABETS, GRAISSES } from '../../../packages/tableau/src/elements/fichier/pdf/correction/polices'
-import { ALPHABETS_PDF, DOSSIERS_PDF, POLICES_PDF, fichierDeLAdresse, fichiersPdf, policesPdf, racinePdfjs, ressourcesPdf } from './plugin'
+import { ALPHABETS_PDF, DOSSIERS_PDF, POLICES_PDF, fichierDeLAdresse, fichiersPdf, nomDeRessource, policesPdf, racinePdfjs, ressourcesPdf } from './plugin'
 
 const racine = racinePdfjs()
 
@@ -16,6 +16,11 @@ describe('les ressources de pdf.js que l’application sert', () => {
     expect(fichiers.some((f) => f.chemin === 'pdfjs/wasm/openjpeg.wasm')).toBe(true)
     expect(fichiers.some((f) => f.chemin === 'pdfjs/wasm/openjpeg_nowasm_fallback.js')).toBe(true)
     expect(new Set(fichiers.map((f) => f.chemin.split('/')[1]))).toEqual(new Set([...DOSSIERS_PDF, 'polices']))
+  })
+
+  it('le travailleur sort en .js : un serveur de fichiers ne sait pas toujours ce qu’est un .mjs', () => {
+    expect(nomDeRessource({ names: ['pdf.worker.min.mjs'] })).toBe('assets/[name]-[hash].js')
+    expect(nomDeRessource({ names: ['src.css'] })).toBe('assets/[name]-[hash][extname]')
   })
 
   it('et les polices de secours des corrections, celles que le moteur demande, toutes sur le disque', () => {
