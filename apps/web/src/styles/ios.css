@@ -43,6 +43,18 @@ html[data-plateforme='ios'] #racine {
   background: var(--fond, var(--notak-fond, #ebedee));
 }
 
+/* La coque arrête le défilement de la page entière (`AppareilPlugin.swift`) : une carte plus haute que l'écran (choisir un
+   serveur, l'oublier, une invitation) défile donc dans le sien, sans quoi ses derniers boutons restent hors d'atteinte. */
+html[data-plateforme='ios'] :is(.connexion, .arrivee) {
+  flex: 1 1 0;
+  height: calc(100% + var(--zone-bas));
+  min-height: 0;
+  /* Jusqu'au bas de l'écran, la barre d'accueil comprise : l'ombre de la carte ne s'y coupe pas. */
+  margin-bottom: calc(-1 * var(--zone-bas));
+  padding-bottom: calc(24px + var(--zone-bas));
+  overflow-y: auto;
+}
+
 /* La toile, elle, va jusqu'en haut et en bas de l'écran, sous la barre d'état et la barre d'accueil, comme Freeform :
    ses barres et ses boutons gardent eux-mêmes les zones sûres (toile.css, `--notak-zone-*`). */
 html[data-plateforme='ios'] #racine:has(.notak-toile) {

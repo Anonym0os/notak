@@ -537,7 +537,7 @@ async fn joindre(
             eprintln!("Notak : le serveur choisi n'a pas pu être retenu ({e})");
         }
         if let Some(avant) = avant.filter(|a| *a != origine) {
-            if let Err(e) = effacer_session(webview, &avant) {
+            if let Err(e) = effacer_session(webview, &avant).await {
                 eprintln!("Notak : la session du serveur d'avant n'a pas pu être fermée ({e:?})");
             }
         }
@@ -869,18 +869,72 @@ pub async fn oublier_serveur(
                 rentrer(&app, Some(jeton))?;
             }
         }
-        effacer_session(&webview, &origine)?;
+        effacer_session(&webview, &origine).await?;
     }
     ecrit.map_err(Erreur::echec)
 }
 
 /// Retire les cookies d'un serveur, et avec eux la session qu'on y avait : ceux de toute la fenêtre partagent un magasin.
-fn effacer_session(webview: &Webview, origine: &str) -> Result<(), Erreur> {
+#[cfg(not(target_os = "ios"))]
+async fn effacer_session(webview: &Webview, origine: &str) -> Result<(), Erreur> {
     let url = Url::parse(&format!("{origine}/")).map_err(Erreur::echec)?;
     for cookie in webview.cookies_for_url(url).map_err(Erreur::echec)? {
         webview.delete_cookie(cookie).map_err(Erreur::echec)?;
     }
     Ok(())
+}
+
+/// De même sur iOS, sans attendre dans la boucle d'événements : `cookies_for_url` et `delete_cookie` la font tourner
+/// depuis un de ses propres rappels, ce que tao ne supporte pas sur iOS (« unexpected state InUserCallback », et l'app
+/// s'arrête). WebKit répond ici par ses rappels, et c'est la commande, hors du fil principal, qui attend.
+#[cfg(target_os = "ios")]
+async fn effacer_session(webview: &Webview, origine: &str) -> Result<(), Erreur> {
+    use block2::RcBlock;
+    use objc2_foundation::{NSArray, NSHTTPCookie};
+    use objc2::{msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_web_kit::WKWebViewConfiguration;
+    use std::ptr::NonNull;
+
+    let url = Url::parse(&format!("{origine}/")).map_err(Erreur::echec)?;
+    let hote = url.host_str().unwrap_or_default().to_owned();
+    let (fini, mut attente) = tauri::async_runtime::channel::<()>(1);
+    webview
+        .with_webview(move |vue| {
+            // SAFETY : sur iOS, `inner` est le WKWebView de la fenêtre, et ce bloc tourne sur le fil principal, comme les
+            // rappels de WebKit.
+            unsafe {
+                let vue: &AnyObject = &*(vue.inner() as *const AnyObject);
+                let configuration: Retained<WKWebViewConfiguration> = msg_send![vue, configuration];
+                let magasin = configuration.websiteDataStore().httpCookieStore();
+                let retenu = magasin.clone();
+                magasin.getAllCookies(&RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
+                    let siens: Vec<_> = cookies.as_ref().iter().filter(|c| cookie_de(&c.domain().to_string(), &hote)).collect();
+                    let Some((dernier, avant)) = siens.split_last() else {
+                        let _ = fini.try_send(());
+                        return;
+                    };
+                    for cookie in avant {
+                        retenu.deleteCookie_completionHandler(cookie, None);
+                    }
+                    // WebKit les retire dans l'ordre : le dernier parti, ils le sont tous.
+                    let fini = fini.clone();
+                    retenu.deleteCookie_completionHandler(dernier, Some(&RcBlock::new(move || {
+                        let _ = fini.try_send(());
+                    })));
+                }));
+            }
+        })
+        .map_err(Erreur::echec)?;
+    match tokio::time::timeout(DELAI, attente.recv()).await {
+        Ok(Some(())) => Ok(()),
+        _ => Err(Erreur::echec("WebKit n'a pas répondu")),
+    }
+}
+
+/// Ce cookie est-il de ce serveur ? Un domaine posé par `Domain=` commence par un point.
+#[cfg(any(target_os = "ios", test))]
+fn cookie_de(domaine: &str, hote: &str) -> bool {
+    !hote.is_empty() && domaine.strip_prefix('.').unwrap_or(domaine).eq_ignore_ascii_case(hote)
 }
 
 /// La recherche automatique des mises à jour, réglée une fois pour la coque (sur iOS, c'est l'App Store).
@@ -903,6 +957,16 @@ mod essais {
     use tauri::utils::acl::resolved::Resolved;
     use tauri::utils::acl::ExecutionContext;
     use tauri::utils::platform::Target;
+
+    #[test]
+    fn on_ne_retire_que_les_cookies_du_serveur_quitte() {
+        assert!(cookie_de("notak.exemple.fr", "notak.exemple.fr"));
+        assert!(cookie_de(".notak.exemple.fr", "notak.exemple.fr"));
+        assert!(cookie_de("localhost", "localhost"));
+        assert!(!cookie_de("exemple.fr", "notak.exemple.fr"));
+        assert!(!cookie_de("autre.notak.exemple.fr", "notak.exemple.fr"));
+        assert!(!cookie_de("", ""));
+    }
 
     #[test]
     fn une_adresse_devient_une_origine() {

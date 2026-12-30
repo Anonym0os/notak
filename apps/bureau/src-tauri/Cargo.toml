@@ -51,9 +51,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSLocale", "NSString", "NSURL"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKWebView", "WKSnapshotConfiguration"] }
 
-# La langue du système, pour ce que dit la coque d'un lien `notak://` qui ne s'ouvre pas (`src/lien.rs`).
+# La langue du système, pour ce que dit la coque d'un lien `notak://` qui ne s'ouvre pas (`src/lien.rs`) ; les cookies d'un
+# serveur qu'on quitte (`src/acces.rs`), que `cookies_for_url` ne peut pas lire sur iOS sans arrêter l'app.
 [target.'cfg(target_os = "ios")'.dependencies]
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSLocale", "NSString"] }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSHTTPCookie", "NSLocale", "NSString"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "WKHTTPCookieStore", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
 
 [profile.release]
 # Une coque qui ne fait qu'ouvrir une fenêtre : on la veut petite.
