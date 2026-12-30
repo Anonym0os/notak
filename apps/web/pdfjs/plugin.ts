@@ -65,9 +65,9 @@ export function fichiersPdf(racine = racinePdfjs()): { chemin: string; source: s
 
 /**
  * Le nom d'une ressource construite. Le travailleur de pdf.js est un `.mjs`, que nginx (notak.app) et d'autres serveurs de
- * fichiers envoient sans dire que c'est du JavaScript : le navigateur le refuse, et aucun PDF ne s'ouvre. Il sort en `.js`.
+ * fichiers envoient sans dire que c'est du JavaScript : le navigateur le refuse, et aucun PDF ne s'ouvre. Il sort en `.module-….js`.
  */
-export const nomDeRessource = ({ names }: { names: readonly string[] }): string => `assets/[name]-[hash]${names.some((n) => n.endsWith('.mjs')) ? '.js' : '[extname]'}`
+export const nomDeRessource = ({ names }: { names: readonly string[] }): string => (names.some((n) => n.endsWith('.mjs')) ? 'assets/[name].module-[hash].js' : 'assets/[name]-[hash][extname]')
 
 /** Les types que le serveur de développement annonce ; le repli JS s'importe en module, il lui faut le sien. */
 export const TYPES: Record<string, string> = { '.ttf': 'font/ttf', '.woff': 'font/woff', '.pfb': 'application/x-font-type1', '.wasm': 'application/wasm', '.js': 'text/javascript' }

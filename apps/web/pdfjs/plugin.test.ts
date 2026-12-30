@@ -19,7 +19,7 @@ describe('les ressources de pdf.js que l’application sert', () => {
   })
 
   it('le travailleur sort en .js : un serveur de fichiers ne sait pas toujours ce qu’est un .mjs', () => {
-    expect(nomDeRessource({ names: ['pdf.worker.min.mjs'] })).toBe('assets/[name]-[hash].js')
+    expect(nomDeRessource({ names: ['pdf.worker.min.mjs'] })).toBe('assets/[name].module-[hash].js')
     expect(nomDeRessource({ names: ['src.css'] })).toBe('assets/[name]-[hash][extname]')
   })
 
