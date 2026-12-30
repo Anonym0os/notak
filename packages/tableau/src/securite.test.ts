@@ -98,6 +98,12 @@ describe('chaque cible porte la même politique', () => {
     for (const b of blocs) expect(b, `location ${b.split('\n')[0]}`).toContain('include /etc/nginx/notak/entetes.conf;')
   })
 
+  it('notak.app ne laisse pas garder un an la réponse « introuvable » d’un fichier', () => {
+    const immuables = depot('apps/site/nginx.conf').split('\n').filter((l) => l.includes('immutable'))
+    expect(immuables.length).toBeGreaterThan(0)
+    for (const l of immuables) expect(l).not.toContain('always')
+  })
+
   it('l’app de bureau (Tauri)', () => {
     const conf = JSON.parse(depot('apps/bureau/src-tauri/tauri.conf.json')) as { app: { security: { csp: string; dangerousDisableAssetCspModification: string[] } } }
     expect(conf.app.security.csp, 'la CSP de tauri.conf.json : à recopier de politiqueContenu("bureau")').toBe(politiqueContenu('bureau'))
