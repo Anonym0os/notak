@@ -32,7 +32,7 @@ use tauri::utils::acl::RemoteUrlPattern;
 use tauri::{AppHandle, Manager, State, Url, Webview};
 use url::Host;
 
-use crate::appel::{exiger, Cadence, Erreur, LOCALE, LOCALE_OU_SERVEUR, SERVEUR};
+use crate::appel::{adresse, exiger, Cadence, Erreur, LOCALE, LOCALE_OU_SERVEUR, SERVEUR};
 #[cfg(desktop)]
 use crate::fichiers::Ouverts;
 use crate::navigation::{Appelant, Origines, ServeurCourant};
@@ -637,6 +637,10 @@ pub struct Passage(Mutex<EnRoute>);
 struct EnRoute {
     jeton: u64,
     vers: Option<Url>,
+    /// Où menait le dernier passage fini, tant que la fenêtre n'y est pas retournée (`reprendre`).
+    arrivee: Option<Url>,
+    /// La fenêtre a déjà montré une page.
+    page: bool,
 }
 
 impl Passage {
@@ -676,7 +680,25 @@ impl Passage {
         if p.jeton != jeton {
             return None;
         }
-        p.vers.take()
+        let vers = p.vers.take();
+        if vers.is_some() {
+            p.arrivee.clone_from(&vers);
+        }
+        vers
+    }
+
+    /// Où menait le dernier passage, pour une page vide venue après lui ; une seule fois par passage, sans quoi une page
+    /// qui y retournerait d'elle-même tournerait en rond.
+    fn reprendre(&self) -> Option<Url> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).arrivee.take()
+    }
+
+    fn page_affichee(&self) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).page = true;
+    }
+
+    fn a_une_page(&self) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).page
     }
 }
 
@@ -690,6 +712,12 @@ fn partir(app: &AppHandle, jeton: u64) -> Result<(), Erreur> {
     let passage = app.state::<Passage>();
     // Un passage posé depuis a pris la main : c'est lui qui emmène la fenêtre.
     if passage.courant() != Some(jeton) {
+        return Ok(());
+    }
+    // Pas encore de page (un lien vient de lancer l'app) : personne à faire taire, et wry garderait le script pour la
+    // première page affichée. Passé `PASSAGE_AU_PLUS`, ce serait celle du serveur, remplacée aussitôt par la page vide.
+    if !passage.a_une_page() {
+        continuer(app, jeton);
         return Ok(());
     }
     if let Err(e) = fenetre(app).and_then(|f| remplacer_la_page(&f, &Url::parse(PAGE_VIDE).expect("adresse fixe"))) {
@@ -706,7 +734,14 @@ fn partir(app: &AppHandle, jeton: u64) -> Result<(), Erreur> {
 
 /// La page vide est chargée : la fenêtre peut aller où va le passage en cours.
 pub fn page_vide_chargee(app: &AppHandle) {
-    let Some(jeton) = app.state::<Passage>().courant() else { return };
+    let passage = app.state::<Passage>();
+    let Some(jeton) = passage.courant() else {
+        // Elle vient après la fin du passage (une page lente à céder la place) : la fenêtre repart où elle allait.
+        if let Some(vers) = passage.reprendre() {
+            aller(app, vers);
+        }
+        return;
+    };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(PASSAGE_APRES).await;
@@ -715,21 +750,26 @@ pub fn page_vide_chargee(app: &AppHandle) {
 }
 
 fn continuer(app: &AppHandle, jeton: u64) {
-    let Some(vers) = app.state::<Passage>().finir(jeton) else { return };
+    if let Some(vers) = app.state::<Passage>().finir(jeton) {
+        aller(app, vers);
+    }
+}
+
+fn aller(app: &AppHandle, vers: Url) {
     let Some(vers) = destination(&app.state::<Origines>(), vers, &app.state::<Acces>().racine) else {
         eprintln!("Notak : la fenêtre n'a plus nulle part où aller");
         return;
     };
-    let aller = fenetre(app).and_then(|f| {
-        if f.url().is_ok_and(|u| u.as_str() == PAGE_VIDE) {
+    let parti = fenetre(app).and_then(|f| {
+        if adresse(f.as_ref()).is_some_and(|u| u.as_str() == PAGE_VIDE) {
             remplacer_la_page(&f, &vers)
         } else {
-            // La page d'avant n'a pas cédé la place (une page qui ne répond plus) : la fenêtre part quand même, par une
-            // navigation ordinaire, qui ajoute son entrée.
+            // La page d'avant n'a pas cédé la place (une page qui ne répond plus), ou il n'y en a pas encore (un lien
+            // vient de lancer l'app) : la fenêtre part quand même, par une navigation ordinaire, qui ajoute son entrée.
             f.navigate(vers).map_err(Erreur::echec)
         }
     });
-    if let Err(e) = aller {
+    if let Err(e) = parti {
         eprintln!("Notak : la fenêtre n'a pas pu changer de page ({e:?})");
     }
 }
@@ -766,6 +806,7 @@ fn fenetre(app: &AppHandle) -> Result<tauri::WebviewWindow, Erreur> {
 /// de nouveau 20 s pour se signaler. Sans cela, un serveur tombé pendant la séance laisserait, au rechargement suivant,
 /// une page d'erreur sans issue (pas de menu hors de macOS).
 pub fn page_chargee(app: &AppHandle, url: &Url) {
+    app.state::<Passage>().page_affichee();
     if let Some(numero) = app.state::<Acces>().visite_rechargee(url) {
         guetter(app.clone(), numero);
     }
@@ -1352,6 +1393,32 @@ mod essais {
         // Fini une fois : la page vide et le minuteur du même passage n'emmènent pas la fenêtre deux fois.
         assert_eq!(p.finir(deux), None);
         assert_eq!(p.courant(), None);
+    }
+
+    #[test]
+    fn une_page_vide_venue_apres_le_passage_ramene_une_fois_la_ou_il_allait() {
+        let p = Passage::default();
+        assert_eq!(p.reprendre(), None);
+        let page = Url::parse(&format!("{ICI}/t/abcdefgh")).unwrap();
+        let un = p.poser(racine(ICI));
+        let deux = p.poser(page.clone());
+        // Un passage en cours, ou remplacé avant sa fin, n'a mené nulle part.
+        assert_eq!(p.finir(un), None);
+        assert_eq!(p.reprendre(), None);
+        assert_eq!(p.finir(deux), Some(page.clone()));
+        assert_eq!(p.finir(deux), None);
+        assert_eq!(p.reprendre(), Some(page));
+        assert_eq!(p.reprendre(), None);
+    }
+
+    #[test]
+    fn la_fenetre_n_a_pas_de_page_tant_que_rien_ne_s_est_affiche() {
+        let p = Passage::default();
+        assert!(!p.a_une_page());
+        p.poser(racine(ICI));
+        assert!(!p.a_une_page());
+        p.page_affichee();
+        assert!(p.a_une_page());
     }
 
     #[test]

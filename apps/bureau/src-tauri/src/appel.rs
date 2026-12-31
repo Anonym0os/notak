@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::http::HeaderMap;
 use tauri::ipc::InvokeBody;
-use tauri::{Manager, Webview};
+use tauri::{Manager, Url, Webview};
 
 use crate::navigation::{Appelant, Origines};
 
@@ -61,6 +61,34 @@ impl Erreur {
     }
 }
 
+/// L'adresse de la page que montre la fenêtre ; aucune, si elle n'en a pas encore. Ne jamais demander `url()` à Tauri :
+/// sur le Mac, l'iPhone et l'iPad, wry (0.57) arrête l'app (`URL().unwrap()`) quand WebKit n'a pas encore de page, au
+/// lancement par exemple, quand un lien ouvre l'app.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub fn adresse(webview: &Webview) -> Option<Url> {
+    use objc2::{msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_foundation::NSURL;
+    let (dire, entendre) = std::sync::mpsc::channel();
+    webview
+        .with_webview(move |vue| {
+            // SAFETY : `inner` est le WKWebView de la fenêtre, ce bloc tourne sur le fil principal, et `URL` peut être nul.
+            let adresse = unsafe {
+                let vue: &AnyObject = &*(vue.inner() as *const AnyObject);
+                let url: Option<Retained<NSURL>> = msg_send![vue, URL];
+                url.and_then(|u| u.absoluteString()).map(|a| a.to_string())
+            };
+            let _ = dire.send(adresse);
+        })
+        .ok()?;
+    // La fenêtre fermée entre-temps, le bloc est jeté et l'attente finit.
+    Url::parse(&entendre.recv().ok()??).ok()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn adresse(webview: &Webview) -> Option<Url> {
+    webview.url().ok()
+}
+
 /// Qui appelle, s'il est de ceux que la commande sert ; sinon `Interdit`. La capacité de Tauri a déjà filtré par
 /// origine ; ceci écarte en plus un serveur joint plus tôt, qui garde la sienne jusqu'au redémarrage.
 pub fn exiger(webview: &Webview, garde: &Origines, permis: &[Appelant]) -> Result<Appelant, Erreur> {
@@ -69,7 +97,7 @@ pub fn exiger(webview: &Webview, garde: &Origines, permis: &[Appelant]) -> Resul
     if webview.app_handle().state::<crate::acces::Passage>().en_cours() {
         return Err(Erreur::Interdit);
     }
-    let appelant = webview.url().map(|u| garde.appelant(&u)).unwrap_or(Appelant::Autre);
+    let appelant = adresse(webview).map_or(Appelant::Autre, |u| garde.appelant(&u));
     if appelant != Appelant::Autre && permis.contains(&appelant) {
         Ok(appelant)
     } else {

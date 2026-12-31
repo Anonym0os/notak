@@ -20,7 +20,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Url, Webview};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::acces::Passage;
-use crate::appel::{exiger, Erreur, LOCALE_OU_SERVEUR};
+use crate::appel::{adresse, exiger, Erreur, LOCALE_OU_SERVEUR};
 use crate::fichiers::{marquer_venu_d_internet, nom_sur};
 use crate::navigation::{Appelant, Origines};
 
@@ -174,7 +174,7 @@ pub fn gerer(webview: Webview, evenement: DownloadEvent<'_>) -> bool {
     let app = webview.app_handle().clone();
     match evenement {
         DownloadEvent::Requested { url, destination } => {
-            let page = webview.url().ok();
+            let page = adresse(&webview);
             let entre_deux = app.state::<Passage>().en_cours();
             let Some(appelant) = demandeur(&app.state::<Origines>(), page.as_ref(), &url).filter(|_| !entre_deux) else {
                 eprintln!("Notak : téléchargement refusé ({}), demandé par {}", url.scheme(), page.as_ref().map_or("aucune page", |p| p.as_str()));

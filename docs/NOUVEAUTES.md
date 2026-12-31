@@ -102,5 +102,6 @@ fil des changements ; `bun run nouvelle-version x.y.z` en fait la section de la 
   (serveur notak.silak.fr) : une toile, un dossier, un lien visiteur, une invitation. Dans le navigateur, la page propose
   « Ouvrir dans l'application », pour chaque serveur, et dit où la télécharger si elle n'est pas installée.
 - **Sur iPhone et iPad, changer de serveur ou en oublier un** n'arrête plus l'app.
+- **Un lien qui ouvre Notak alors que l'app était fermée** ne l'arrête plus, sur iPhone, iPad et Mac.
 - **Le lien d'une toile ou d'un dossier qui ne vous est pas partagé le dit**, et à qui demander l'accès, au lieu
   d'annoncer un « Accès retiré » ou un dossier vide.
